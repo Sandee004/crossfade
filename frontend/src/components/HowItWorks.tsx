@@ -104,7 +104,7 @@ export const HowItWorks: React.FC = () => {
 
                 <div className="p-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-graphite/80">
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-display font-bold text-lg">Connected Library (OAuth)</h3>
+                    <h3 className="font-display font-bold text-lg">Connected To YT</h3>
                     <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-spotify/15 text-emerald-700 dark:text-spotify">
                       Permanent Save
                     </span>

@@ -1,1 +1,15 @@
+.venv
+.env
+
+__pycache__/
+**/__pycache__/
+*.py[cod]
+node_modules/
+dist/
+.vscode/
+.expo/
+
+*.db
+*.sqlite3
+
 building.pdf

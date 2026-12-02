@@ -1,16 +1,16 @@
-import React, { useState } from 'react';
-import { ArrowUpRight, Check, Disc3 } from 'lucide-react';
+import React from 'react';
+import { Disc3 } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const [email, setEmail] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
+  //const [email, setEmail] = useState('');
+  // const [subscribed, setSubscribed] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.includes('@')) return;
-    setSubscribed(true);
-    setEmail('');
-  };
+  // const handleSubmit = (e: React.FormEvent) => {
+  //   e.preventDefault();
+  //   if (!email.includes('@')) return;
+  //   setSubscribed(true);
+  //   setEmail('');
+  // };
 
   return (
     <footer className="border-t border-black/[0.08] dark:border-zinc-800/80 py-14 bg-white/70 dark:bg-graphite/40">
@@ -41,7 +41,7 @@ export const Footer: React.FC = () => {
           </a>
         </div>
 
-        <div className="md:col-span-4 space-y-2.5">
+        {/* <div className="md:col-span-4 space-y-2.5">
           <span className="font-mono uppercase tracking-widest text-[10px] text-zinc-400">
             Changelog & Apple Music Beta
           </span>
@@ -67,7 +67,7 @@ export const Footer: React.FC = () => {
               </button>
             </form>
           )}
-        </div>
+        </div> */}
       </div>
 
       <div className="max-w-6xl mx-auto px-5 mt-10 pt-6 border-t border-zinc-200/70 dark:border-zinc-800/70 flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px] font-mono text-zinc-500">

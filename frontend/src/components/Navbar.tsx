@@ -1,19 +1,33 @@
 import React from 'react';
 import { Disc3, Moon, Sun, UserCheck, UserX } from 'lucide-react';
+import type { AuthStatusResponse } from '../types';
 
 interface NavbarProps {
   darkMode: boolean;
   onToggleTheme: () => void;
-  isConnected: boolean;
-  onToggleAuth: () => void;
+  authStatus: AuthStatusResponse | null;
+  onOpenConnectModal: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   darkMode,
   onToggleTheme,
-  isConnected,
-  onToggleAuth,
+  authStatus,
+  onOpenConnectModal,
 }) => {
+  const googleConnected = Boolean(authStatus?.google.connected);
+  const spotifyConnected = Boolean(authStatus?.spotify.connected);
+  const isConnected = googleConnected || spotifyConnected;
+
+  const statusLabel =
+    googleConnected && spotifyConnected
+      ? 'YT + Spotify'
+      : googleConnected
+      ? 'YouTube Linked'
+      : spotifyConnected
+      ? 'Spotify Linked'
+      : 'Guest Mode';
+
   return (
     <header className="sticky top-0 z-40 border-b border-black/[0.08] dark:border-zinc-800/80 bg-[#F7F7F5]/85 dark:bg-obsidian/85 backdrop-blur-md">
       <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
@@ -42,23 +56,23 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={onToggleAuth}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
+            onClick={onOpenConnectModal}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
               isConnected
                 ? 'border-spotify/40 bg-spotify/10 text-emerald-700 dark:text-spotify'
                 : 'border-zinc-300 dark:border-zinc-700 bg-white/70 dark:bg-graphite text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500'
             }`}
-            title="Toggle simulated Google / Spotify connection"
+            title="Manage Google & Spotify OAuth connections"
           >
             {isConnected ? (
               <>
                 <UserCheck className="w-3.5 h-3.5" />
-                <span>Connected</span>
+                <span>{statusLabel}</span>
               </>
             ) : (
               <>
                 <UserX className="w-3.5 h-3.5" />
-                <span>Guest Mode</span>
+                <span>{statusLabel}</span>
               </>
             )}
           </button>

@@ -1,12 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Navbar } from './components/Navbar';
 import { ConverterCard } from './components/ConverterCard';
 import { HowItWorks } from './components/HowItWorks';
 import { Footer } from './components/Footer';
+import { ConnectAccountModal } from './components/ConnectAccountModal';
+import { getAuthStatus, logoutAuth } from './api';
+import type { AuthStatusResponse } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState<boolean>(true);
-  const [isConnected, setIsConnected] = useState<boolean>(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
+  const [connectModalOpen, setConnectModalOpen] = useState<boolean>(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const status = await getAuthStatus();
+      setAuthStatus(status);
+    } catch {
+      // Backend might be starting up; keep null status gracefully
+    }
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -16,6 +30,35 @@ export const App: React.FC = () => {
       root.classList.remove('dark');
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    refreshAuthStatus();
+
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get('connected');
+    const authError = params.get('auth_error');
+    if (authError) {
+      setAuthNotice(`OAuth connection did not complete (${authError}).`);
+      setConnectModalOpen(true);
+    }
+    if (connected || authError) {
+      params.delete('connected');
+      params.delete('auth_error');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [refreshAuthStatus]);
+
+  const handleDisconnect = async (provider: 'google' | 'spotify') => {
+    await logoutAuth(provider);
+    await refreshAuthStatus();
+  };
+
+  const handleOpenConnectModal = (notice?: string) => {
+    setAuthNotice(notice ?? null);
+    setConnectModalOpen(true);
+  };
 
   return (
     <div
@@ -27,8 +70,8 @@ export const App: React.FC = () => {
       <Navbar
         darkMode={darkMode}
         onToggleTheme={() => setDarkMode((prev) => !prev)}
-        isConnected={isConnected}
-        onToggleAuth={() => setIsConnected((prev) => !prev)}
+        authStatus={authStatus}
+        onOpenConnectModal={() => handleOpenConnectModal()}
       />
 
       <main className="flex-1">
@@ -51,8 +94,8 @@ export const App: React.FC = () => {
           </div>
 
           <ConverterCard
-            isConnected={isConnected}
-            onConnectAccount={() => setIsConnected(true)}
+            authStatus={authStatus}
+            onConnectAccount={handleOpenConnectModal}
           />
         </section>
 
@@ -60,6 +103,14 @@ export const App: React.FC = () => {
       </main>
 
       <Footer />
+
+      <ConnectAccountModal
+        open={connectModalOpen}
+        onClose={() => setConnectModalOpen(false)}
+        authStatus={authStatus}
+        onDisconnect={handleDisconnect}
+        notice={authNotice}
+      />
     </div>
   );
 };
