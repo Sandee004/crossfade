@@ -13,9 +13,12 @@ elif (BACKEND_DIR.parent / ".env").exists():
 else:
     load_dotenv()
 
+_DEFAULT_SQLITE_PATH = (
+    Path("/tmp/crossfade.db") if os.getenv("VERCEL") else (BACKEND_DIR / "crossfade.db")
+)
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    f"sqlite+aiosqlite:///{BACKEND_DIR / 'crossfade.db'}",
+    f"sqlite+aiosqlite:///{_DEFAULT_SQLITE_PATH}",
 )
 
 # Normalize PostgreSQL driver for SQLAlchemy async engine

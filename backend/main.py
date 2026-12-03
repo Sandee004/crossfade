@@ -103,15 +103,37 @@ def _get_or_create_session_id(request: Request) -> tuple[str, bool]:
     return str(uuid.uuid4()), True
 
 
-def _set_session_cookie(response: Response, session_id: str) -> None:
+def _is_https_request(request: Optional[Request]) -> bool:
+    if request is None:
+        return False
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    return proto.split(",")[0].strip().lower() == "https"
+
+
+def _set_session_cookie(
+    response: Response, session_id: str, request: Optional[Request] = None
+) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=_sign_session_id(session_id),
         httponly=True,
         samesite="lax",
+        secure=_is_https_request(request),
         max_age=60 * 60 * 24 * 30,
         path="/",
     )
+
+
+def _resolve_google_redirect_uri(request: Request) -> str:
+    if GOOGLE_REDIRECT_URI:
+        return GOOGLE_REDIRECT_URI
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = (
+        request.headers.get("x-forwarded-host")
+        or request.headers.get("host")
+        or request.url.netloc
+    )
+    return f"{proto}://{host}/auth/google/callback"
 
 
 def _prune_expired_oauth_states() -> None:
@@ -121,17 +143,29 @@ def _prune_expired_oauth_states() -> None:
         _oauth_states.pop(k, None)
 
 
-def _safe_redirect_target(redirect_to: Optional[str], query_suffix: str) -> str:
+def _safe_redirect_target(
+    redirect_to: Optional[str],
+    query_suffix: str,
+    request: Optional[Request] = None,
+) -> str:
     default_base = FRONTEND_URL.rstrip("/")
     candidate = (redirect_to or "").strip()
     if candidate:
         parsed = urlparse(candidate)
-        frontend_host = urlparse(FRONTEND_URL).hostname
-        if parsed.scheme in ("http", "https") and parsed.hostname in {
+        allowed_hosts = {
             "localhost",
             "127.0.0.1",
-            frontend_host,
-        }:
+            urlparse(FRONTEND_URL).hostname,
+            os.getenv("VERCEL_URL"),
+            os.getenv("VERCEL_PROJECT_PRODUCTION_URL"),
+        }
+        if request is not None:
+            req_host = (
+                request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+            ).split(":")[0]
+            if req_host:
+                allowed_hosts.add(req_host)
+        if parsed.scheme in ("http", "https") and parsed.hostname in allowed_hosts:
             base = candidate.rstrip("/")
         else:
             base = default_base
@@ -199,16 +233,20 @@ async def _rate_limit_handler(_request: Request, _exc: RateLimitExceeded):
         },
     )
 
+_cors_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+if FRONTEND_URL and FRONTEND_URL.rstrip("/") not in _cors_origins:
+    _cors_origins.append(FRONTEND_URL.rstrip("/"))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -727,17 +765,19 @@ async def auth_google_login(
 
     _prune_expired_oauth_states()
     session_id, _ = _get_or_create_session_id(request)
+    callback_uri = _resolve_google_redirect_uri(request)
     state = secrets.token_urlsafe(24)
     _oauth_states[state] = {
         "provider": "google",
         "session_id": session_id,
         "redirect_to": redirect_to or FRONTEND_URL,
+        "redirect_uri": callback_uri,
         "created_at": time.time(),
     }
 
     params = {
         "client_id": GOOGLE_CLIENT_ID,
-        "redirect_uri": GOOGLE_REDIRECT_URI,
+        "redirect_uri": callback_uri,
         "response_type": "code",
         "scope": "https://www.googleapis.com/auth/youtube",
         "access_type": "offline",
@@ -749,12 +789,13 @@ async def auth_google_login(
         url=f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}",
         status_code=302,
     )
-    _set_session_cookie(redirect_resp, session_id)
+    _set_session_cookie(redirect_resp, session_id, request)
     return redirect_resp
 
 
 @app.get("/auth/google/callback", tags=["auth"])
 async def auth_google_callback(
+    request: Request,
     code: Optional[str] = Query(default=None),
     state: Optional[str] = Query(default=None),
     error: Optional[str] = Query(default=None),
@@ -766,9 +807,12 @@ async def auth_google_callback(
         raise HTTPException(status_code=400, detail="Invalid or expired Google OAuth state.")
 
     redirect_base = state_entry.get("redirect_to") or FRONTEND_URL
+    callback_uri = state_entry.get("redirect_uri") or _resolve_google_redirect_uri(request)
     if error or not code:
         return RedirectResponse(
-            url=_safe_redirect_target(redirect_base, urlencode({"auth_error": error or "missing_code"})),
+            url=_safe_redirect_target(
+                redirect_base, urlencode({"auth_error": error or "missing_code"}), request
+            ),
             status_code=302,
         )
 
@@ -779,7 +823,7 @@ async def auth_google_callback(
                 "code": code,
                 "client_id": GOOGLE_CLIENT_ID,
                 "client_secret": GOOGLE_CLIENT_SECRET,
-                "redirect_uri": GOOGLE_REDIRECT_URI,
+                "redirect_uri": callback_uri,
                 "grant_type": "authorization_code",
             },
         )
@@ -812,10 +856,10 @@ async def auth_google_callback(
     await db.commit()
 
     redirect_resp = RedirectResponse(
-        url=_safe_redirect_target(redirect_base, urlencode({"connected": "google"})),
+        url=_safe_redirect_target(redirect_base, urlencode({"connected": "google"}), request),
         status_code=302,
     )
-    _set_session_cookie(redirect_resp, session_id)
+    _set_session_cookie(redirect_resp, session_id, request)
     return redirect_resp
 
 

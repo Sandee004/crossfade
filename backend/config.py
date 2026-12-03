@@ -54,14 +54,16 @@ CLOUDFLARE_VISION_MODEL = os.getenv(
 # ------------------------------
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-GOOGLE_REDIRECT_URI = os.getenv(
-    "GOOGLE_REDIRECT_URI", "http://127.0.0.1:8000/auth/google/callback"
-)
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "")
 
 # ------------------------------
 # Session / Frontend URLs
 # ------------------------------
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:5173")
+_VERCEL_HOST = os.getenv("VERCEL_PROJECT_PRODUCTION_URL") or os.getenv("VERCEL_URL")
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    f"https://{_VERCEL_HOST}" if _VERCEL_HOST else "http://127.0.0.1:5173",
+)
 SESSION_SECRET = os.getenv("SESSION_SECRET") or secrets.token_urlsafe(32)
 SESSION_COOKIE_NAME = "crossfade_sid"
 
