@@ -1,6 +1,5 @@
 import asyncio
-from typing import Any, Optional
-from urllib.parse import parse_qs, urlparse
+from typing import Any
 
 import httpx
 
@@ -10,28 +9,12 @@ from config import (
     YT_GUEST_CHUNK_SIZE,
     YT_SEARCH_CANDIDATES,
 )
-from scoring import extract_primary_artist, format_duration, parse_youtube_title
+from scoring import format_duration
 
 try:
     import yt_dlp
 except ImportError:  # pragma: no cover - surfaced clearly at runtime if missing
     yt_dlp = None  # type: ignore[assignment]
-
-_UNAVAILABLE_TITLES = {"[deleted video]", "[private video]", "deleted video", "private video"}
-
-
-def validate_youtube_playlist_url(url: str) -> str:
-    """Validate that the URL points to a YouTube playlist (or watch URL with list=)."""
-    cleaned = (url or "").strip()
-    parsed = urlparse(cleaned)
-    host = (parsed.netloc or "").lower()
-    if not any(domain in host for domain in ("youtube.com", "youtu.be")):
-        raise ValueError("Invalid YouTube playlist URL.")
-
-    params = parse_qs(parsed.query)
-    if "list" not in params and "/playlist" not in parsed.path:
-        raise ValueError("YouTube URL must reference a playlist (?list=...).")
-    return cleaned
 
 
 def _require_yt_dlp() -> Any:
@@ -40,29 +23,8 @@ def _require_yt_dlp() -> Any:
     return yt_dlp
 
 
-def _pick_best_thumbnail(info: dict[str, Any]) -> Optional[str]:
-    if info.get("thumbnail"):
-        return info["thumbnail"]
-    thumbnails = info.get("thumbnails") or []
-    if thumbnails:
-        best = thumbnails[-1]
-        if isinstance(best, dict):
-            return best.get("url")
-    for entry in info.get("entries") or []:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("thumbnail"):
-            return entry["thumbnail"]
-        entry_thumbs = entry.get("thumbnails") or []
-        if entry_thumbs and isinstance(entry_thumbs[-1], dict):
-            return entry_thumbs[-1].get("url")
-        if entry.get("id"):
-            return f"https://i.ytimg.com/vi/{entry['id']}/hqdefault.jpg"
-    return None
-
-
 def _extract_info_sync(target: str) -> dict[str, Any]:
-    """Run yt-dlp metadata extraction without ever downloading media."""
+    """Run yt-dlp metadata search without ever downloading media."""
     dlp = _require_yt_dlp()
     ydl_opts = {
         "extract_flat": True,
@@ -74,56 +36,6 @@ def _extract_info_sync(target: str) -> dict[str, Any]:
     with dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(target, download=False)
     return info or {}
-
-
-async def extract_youtube_playlist(url: str) -> dict[str, Any]:
-    """Extract YouTube playlist title, cover image, and flat track metadata via yt-dlp."""
-    validated_url = validate_youtube_playlist_url(url)
-    info = await asyncio.to_thread(_extract_info_sync, validated_url)
-
-    raw_entries = list(info.get("entries") or [])
-    tracks: list[dict[str, Any]] = []
-    for entry in raw_entries:
-        if not isinstance(entry, dict):
-            continue
-        video_id = entry.get("id")
-        raw_title = (entry.get("title") or "").strip()
-        if not video_id or not raw_title or raw_title.lower() in _UNAVAILABLE_TITLES:
-            continue
-
-        channel = (entry.get("channel") or entry.get("uploader") or "").strip()
-        duration_val = entry.get("duration")
-        duration_sec = int(duration_val) if isinstance(duration_val, (int, float)) and duration_val > 0 else None
-
-        parsed_artist, parsed_title, search_query = parse_youtube_title(raw_title, channel)
-        primary_artist = extract_primary_artist(parsed_artist)
-
-        tracks.append(
-            {
-                "id": video_id,
-                "raw_title": raw_title,
-                "title": parsed_title or raw_title,
-                "primary_artist": primary_artist,
-                "all_artists": [parsed_artist] if parsed_artist else ([channel] if channel else []),
-                "channel": channel,
-                "search_query": search_query,
-                "duration_sec": duration_sec,
-                "duration": format_duration(duration_sec),
-            }
-        )
-
-    if not tracks:
-        raise RuntimeError("No playable videos found in this YouTube playlist (it may be private or empty).")
-
-    return {
-        "playlist_id": info.get("id") or "",
-        "title": info.get("title") or "YouTube Playlist",
-        "cover_url": _pick_best_thumbnail(info),
-        "curator": info.get("uploader") or info.get("channel"),
-        "source_url": validated_url,
-        "track_count": len(tracks),
-        "tracks": tracks,
-    }
 
 
 async def search_youtube_tracks(
@@ -168,18 +80,21 @@ def build_guest_watch_links(
     chunk_size: int = YT_GUEST_CHUNK_SIZE,
 ) -> list[dict[str, Any]]:
     """
-    Build chunked YouTube guest watch_videos links (max 50 video IDs per URL).
-
-    YouTube silently drops video IDs past ~50 in watch_videos?video_ids=.
+    Build chunked guest watch_videos links for both YouTube Music and YouTube (max 50 IDs/link).
     """
     clean_ids = [vid.strip() for vid in video_ids if vid and vid.strip()]
     links: list[dict[str, Any]] = []
     for part_idx, offset in enumerate(range(0, len(clean_ids), chunk_size), start=1):
         chunk = clean_ids[offset : offset + chunk_size]
+        joined = ",".join(chunk)
+        yt_music_url = f"https://music.youtube.com/watch_videos?video_ids={joined}"
+        youtube_url = f"https://www.youtube.com/watch_videos?video_ids={joined}"
         links.append(
             {
                 "part": part_idx,
-                "url": f"https://music.youtube.com/watch_videos?video_ids={','.join(chunk)}",
+                "url": youtube_url,
+                "youtube_url": youtube_url,
+                "yt_music_url": yt_music_url,
                 "track_count": len(chunk),
                 "item_ids": chunk,
             }
@@ -233,9 +148,7 @@ async def create_youtube_playlist(
     video_ids: list[str],
     privacy_status: str = "unlisted",
 ) -> dict[str, Any]:
-    """
-    Create a YouTube playlist via YouTube Data API v3 (`playlists.insert` + `playlistItems.insert`).
-    """
+    """Create a YouTube playlist via YouTube Data API v3 (`playlists.insert` + `playlistItems.insert`)."""
     clean_ids = [vid.strip() for vid in video_ids if vid and vid.strip()]
     if not clean_ids:
         raise ValueError("No matched YouTube video IDs available to export.")
@@ -286,9 +199,13 @@ async def create_youtube_playlist(
             else:
                 skipped_count += 1
 
+    yt_music_url = f"https://music.youtube.com/playlist?list={playlist_id}"
+    youtube_url = f"https://www.youtube.com/playlist?list={playlist_id}"
     return {
         "playlist_id": playlist_id,
-        "playlist_url": f"https://music.youtube.com/playlist?list={playlist_id}",
+        "playlist_url": yt_music_url,
+        "youtube_url": youtube_url,
+        "yt_music_url": yt_music_url,
         "added_count": added_count,
         "skipped_count": skipped_count,
     }

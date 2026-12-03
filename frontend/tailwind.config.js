@@ -5,20 +5,33 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
-        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
+        display: ['"Syne"', 'system-ui', 'sans-serif'],
+        sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'monospace'],
       },
       colors: {
-        obsidian: '#0C0C0E',
-        graphite: '#151519',
-        sleeve: '#F4F1EA',
-        brass: '#E8B931',
-        spotify: '#1ED760',
-        youtube: '#FF3B30',
+        pitch: '#08080A',
+        slatecard: '#111115',
+        hairline: '#24242C',
+        volt: '#D4FF00',
+        newsprint: '#F2EFE9',
+        signal: '#E63900',
+        chalk: '#F7F7F5',
+      },
+      keyframes: {
+        marquee: {
+          '0%': { transform: 'translateX(0%)' },
+          '100%': { transform: 'translateX(-50%)' },
+        },
+        scanline: {
+          '0%': { top: '0%' },
+          '50%': { top: '96%' },
+          '100%': { top: '0%' },
+        },
       },
       animation: {
-        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        marquee: 'marquee 26s linear infinite',
+        scanline: 'scanline 1.6s ease-in-out infinite',
       },
     },
   },

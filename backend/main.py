@@ -14,7 +14,7 @@ from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlencode, urlparse
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,37 +30,37 @@ from config import (
     APP_VERSION,
     DIST_DIR,
     FRONTEND_URL,
+    GEMINI_API_KEY,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GOOGLE_REDIRECT_URI,
+    MAX_IMAGE_BYTES,
     SESSION_COOKIE_NAME,
     SESSION_SECRET,
-    SPOTIFY_CLIENT_ID,
-    SPOTIFY_CLIENT_SECRET,
-    SPOTIFY_REDIRECT_URI,
     build_frontend,
 )
 import converter
-from database import AsyncSessionLocal, Base, engine, get_db
+from database import AsyncSessionLocal, get_db, init_db_schema
 from models import ConversionJob, JobTrack, OAuthToken
 from schemas import (
     AuthProviderStatus,
     AuthStatusResponse,
-    CandidateItem,
     ConvertRequest,
     ConvertResponse,
     ExportLink,
     ExportRequest,
     ExportResponse,
+    InputTrack,
     JobDetailResponse,
+    PreviewImageResponse,
     PreviewRequest,
     PreviewResponse,
-    PreviewTrack,
     StreamTrackEvent,
     SwapRequest,
     SwapResponse,
 )
 import spotify_client
+import vision_client
 import youtube_client
 
 # In-memory CSRF state store for OAuth redirects: state -> metadata
@@ -137,17 +137,33 @@ def _safe_redirect_target(redirect_to: Optional[str], query_suffix: str) -> str:
     return f"{base}{sep}{query_suffix}"
 
 
+def _job_to_detail(job: ConversionJob, tracks: list[JobTrack]) -> JobDetailResponse:
+    return JobDetailResponse(
+        job_id=job.job_id,
+        source_type=job.source_type,  # type: ignore[arg-type]
+        source_url=job.source_url,
+        playlist_name=job.playlist_name,
+        cover_url=job.cover_url,
+        status=job.status,  # type: ignore[arg-type]
+        total_tracks=job.total_tracks,
+        processed_tracks=job.processed_tracks,
+        created_at=job.created_at.isoformat() if job.created_at else None,
+        error_message=job.error_message,
+        result_links=converter.parse_result_links(job.result_links_json),
+        tracks=[converter.job_track_to_schema(t) for t in tracks],
+    )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     build_frontend()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await init_db_schema()
     yield
 
 
 app = FastAPI(
     title=f"{APP_NAME} API",
-    description="Bi-directional Spotify <-> YouTube playlist conversion engine with deterministic scoring and SSE telemetry.",
+    description="Spotify Embed & Wrapped Screenshot to YouTube / YouTube Music playlist engine.",
     version=APP_VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -174,83 +190,132 @@ app.add_middleware(
 
 @app.get("/health", tags=["system"])
 def health_check():
-    return {"status": "ok", "service": "crossfade-api"}
+    return {"status": "ok", "service": "crossfade-api", "version": APP_VERSION}
 
 
 # ------------------------------
-# Playlist Preview & Conversion Endpoints
+# Preview & Screenshot Extraction Endpoints
 # ------------------------------
 @app.post("/api/preview", response_model=PreviewResponse, tags=["conversion"])
-async def preview_playlist(
-    payload: PreviewRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-):
-    session_id = _get_session_id(request)
+async def preview_spotify_playlist(payload: PreviewRequest):
+    """Parse a public Spotify playlist URL via embed page (no Spotify API key required)."""
     try:
-        playlist = await converter.fetch_playlist_preview(
-            db,
-            url=payload.url,
-            direction=payload.direction,
-            session_id=session_id,
-        )
+        playlist = await spotify_client.fetch_spotify_playlist(payload.url)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    preview_tracks = [
-        PreviewTrack(
+    tracks = [
+        InputTrack(
             title=t["title"],
-            artist=t.get("primary_artist") or "Unknown Artist",
+            artist=t.get("artist") or t.get("primary_artist") or "",
+            all_artists=t.get("all_artists") or [],
             duration=t.get("duration") or "",
             duration_sec=t.get("duration_sec"),
         )
-        for t in (playlist.get("tracks") or [])[:25]
+        for t in (playlist.get("tracks") or [])
     ]
 
     return PreviewResponse(
-        title=playlist.get("title") or "Untitled Playlist",
+        title=playlist.get("title") or "Spotify Playlist",
         cover_url=playlist.get("cover_url"),
-        track_count=playlist.get("track_count", len(playlist.get("tracks") or [])),
-        direction=playlist["direction"],
+        track_count=len(tracks),
         curator=playlist.get("curator"),
         source_url=playlist.get("source_url") or payload.url,
-        tracks_preview=preview_tracks,
+        tracks=tracks,
     )
 
 
+@app.post("/api/preview-image", response_model=PreviewImageResponse, tags=["conversion"])
+async def preview_recap_screenshot(file: UploadFile = File(...)):
+    """Extract {title, artist} pairs from a Wrapped, Replay, or Story screenshot via Gemini Vision."""
+    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Screenshot exceeds the 5 MB size limit.")
+
+    try:
+        extracted = await vision_client.extract_tracks_from_screenshot(
+            image_bytes=image_bytes,
+            content_type=file.content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        msg = str(exc)
+        status_code = 503 if "GEMINI_API_KEY" in msg else 422
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+
+    tracks = [
+        InputTrack(
+            title=t["title"],
+            artist=t.get("artist") or "",
+            all_artists=t.get("all_artists") or [],
+            duration="",
+            duration_sec=None,
+        )
+        for t in extracted.get("tracks") or []
+    ]
+
+    return PreviewImageResponse(
+        playlist_title=extracted.get("playlist_title") or "Wrapped / Recap Mix",
+        track_count=len(tracks),
+        tracks=tracks,
+    )
+
+
+# ------------------------------
+# Conversion, Streaming, Swap & Export Endpoints
+# ------------------------------
 @app.post("/api/convert", response_model=ConvertResponse, tags=["conversion"])
 async def start_conversion(
     payload: ConvertRequest,
-    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    session_id = _get_session_id(request)
+    """Create a conversion job from a Spotify URL or an edited screenshot track list."""
     try:
-        job = await converter.create_conversion_job(
-            db,
-            url=payload.url,
-            direction=payload.direction,
-            playlist_name=payload.playlist_name,
-            session_id=session_id,
-        )
+        job = await converter.create_conversion_job(db, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    task = asyncio.create_task(converter.run_conversion_job(job.job_id, session_id=session_id))
+    task = asyncio.create_task(converter.run_conversion_job(job.job_id))
     converter.stream_broker.register_task(job.job_id, task)
 
     return ConvertResponse(
         job_id=job.job_id,
         status=job.status,  # type: ignore[arg-type]
-        direction=job.direction,  # type: ignore[arg-type]
+        source_type=job.source_type,  # type: ignore[arg-type]
         playlist_name=job.playlist_name,
         cover_url=job.cover_url,
         total_tracks=job.total_tracks,
     )
+
+
+@app.get("/api/jobs", response_model=list[JobDetailResponse], tags=["conversion"])
+async def list_conversion_jobs(
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return persisted conversion jobs ordered newest first for the Archive view."""
+    jobs_stmt = select(ConversionJob).order_by(ConversionJob.created_at.desc()).limit(limit)
+    jobs = list((await db.execute(jobs_stmt)).scalars().all())
+    if not jobs:
+        return []
+
+    job_ids = [j.job_id for j in jobs]
+    tracks_stmt = (
+        select(JobTrack)
+        .where(JobTrack.job_id.in_(job_ids))
+        .order_by(JobTrack.job_id, JobTrack.track_index)
+    )
+    all_tracks = list((await db.execute(tracks_stmt)).scalars().all())
+    tracks_by_job: dict[str, list[JobTrack]] = {}
+    for tr in all_tracks:
+        tracks_by_job.setdefault(tr.job_id, []).append(tr)
+
+    return [_job_to_detail(job, tracks_by_job.get(job.job_id, [])) for job in jobs]
 
 
 @app.get("/api/convert/{job_id}", response_model=JobDetailResponse, tags=["conversion"])
@@ -264,26 +329,12 @@ async def get_conversion_job(
 
     tracks_stmt = select(JobTrack).where(JobTrack.job_id == job_id).order_by(JobTrack.track_index)
     tracks = list((await db.execute(tracks_stmt)).scalars().all())
-
-    return JobDetailResponse(
-        job_id=job.job_id,
-        direction=job.direction,  # type: ignore[arg-type]
-        source_url=job.source_url,
-        playlist_name=job.playlist_name,
-        cover_url=job.cover_url,
-        status=job.status,  # type: ignore[arg-type]
-        total_tracks=job.total_tracks,
-        processed_tracks=job.processed_tracks,
-        error_message=job.error_message,
-        result_links=converter.parse_result_links(job.result_links_json),
-        tracks=[converter.job_track_to_schema(t) for t in tracks],
-    )
+    return _job_to_detail(job, tracks)
 
 
 @app.post("/api/convert/{job_id}/resume", response_model=ConvertResponse, tags=["conversion"])
 async def resume_conversion_job(
     job_id: str,
-    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Resume an interrupted or failed conversion job from its next pending track."""
@@ -291,7 +342,6 @@ async def resume_conversion_job(
     if job is None:
         raise HTTPException(status_code=404, detail="Conversion job not found.")
 
-    session_id = _get_session_id(request)
     if not converter.stream_broker.is_running(job_id) and job.status != "completed":
         pending_stmt = select(JobTrack).where(
             JobTrack.job_id == job_id,
@@ -303,13 +353,13 @@ async def resume_conversion_job(
             job.error_message = None
             await db.commit()
             await db.refresh(job)
-            task = asyncio.create_task(converter.run_conversion_job(job_id, session_id=session_id))
+            task = asyncio.create_task(converter.run_conversion_job(job_id))
             converter.stream_broker.register_task(job_id, task)
 
     return ConvertResponse(
         job_id=job.job_id,
         status=job.status,  # type: ignore[arg-type]
-        direction=job.direction,  # type: ignore[arg-type]
+        source_type=job.source_type,  # type: ignore[arg-type]
         playlist_name=job.playlist_name,
         cover_url=job.cover_url,
         total_tracks=job.total_tracks,
@@ -420,7 +470,7 @@ async def swap_track_match(
     payload: SwapRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Update a flagged track's matched_id when the user picks a different candidate."""
+    """Replace a flagged track's matched_id with a user-selected candidate and refresh Guest links."""
     job = await db.get(ConversionJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Conversion job not found.")
@@ -451,7 +501,6 @@ async def swap_track_match(
 
     await converter.update_track_cache_from_swap(
         db,
-        direction=job.direction,
         track=track,
         matched_id=payload.matched_id,
         matched_candidate=selected_cand,
@@ -468,7 +517,7 @@ async def swap_track_match(
         matched_id=track.matched_id or payload.matched_id,
         confidence=track.confidence or new_confidence,
         status=track.status,  # type: ignore[arg-type]
-        result_links=[ExportLink(**item) for item in links],
+        result_links=converter.parse_result_links(json.dumps(links)),
     )
 
 
@@ -479,7 +528,7 @@ async def export_conversion_job(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Return chunked Guest link(s) or write the playlist to the user's connected YouTube/Spotify account."""
+    """Return chunked Guest links (YouTube & YT Music) OR save playlist via Google OAuth."""
     job = await db.get(ConversionJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Conversion job not found.")
@@ -491,105 +540,69 @@ async def export_conversion_job(
         raise HTTPException(status_code=400, detail="No matched tracks are available to export yet.")
 
     playlist_title = (payload.playlist_name or job.playlist_name or "Crossfade Playlist").strip()
-    session_id = _get_session_id(request)
 
     if payload.mode == "guest":
-        if job.direction != "spotify_to_yt":
-            raise HTTPException(
-                status_code=400,
-                detail="Spotify does not support guest watch links. Connect your Spotify account to save this playlist.",
-            )
         links = youtube_client.build_guest_watch_links(matched_ids)
         job.result_links_json = json.dumps(links)
         await db.commit()
         return ExportResponse(
             job_id=job.job_id,
             mode="guest",
-            direction=job.direction,  # type: ignore[arg-type]
             playlist_name=playlist_title,
             total_exported=len(matched_ids),
             skipped_count=len(tracks) - len(matched_ids),
-            playlist_url=links[0]["url"] if links else None,
-            links=[ExportLink(**item) for item in links],
+            playlist_url=links[0]["yt_music_url"] if links else None,
+            youtube_url=links[0]["youtube_url"] if links else None,
+            yt_music_url=links[0]["yt_music_url"] if links else None,
+            links=converter.parse_result_links(json.dumps(links)),
         )
 
-    # Connected mode
-    if job.direction == "spotify_to_yt":
-        token_row = await converter.get_valid_provider_token(db, session_id, "google")
-        if token_row is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Google account is not connected. Authorize via GET /auth/google first.",
-            )
-        privacy = "public" if payload.public else "unlisted"
-        try:
-            created = await youtube_client.create_youtube_playlist(
-                access_token=token_row.access_token,
-                title=playlist_title,
-                video_ids=matched_ids,
-                privacy_status=privacy,
-            )
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-        link_entry = {
-            "part": 1,
-            "url": created["playlist_url"],
-            "track_count": created["added_count"],
-            "item_ids": matched_ids,
-        }
-        job.result_links_json = json.dumps([link_entry])
-        await db.commit()
-        return ExportResponse(
-            job_id=job.job_id,
-            mode="connected",
-            direction=job.direction,  # type: ignore[arg-type]
-            playlist_name=playlist_title,
-            total_exported=created["added_count"],
-            skipped_count=created.get("skipped_count", 0) + (len(tracks) - len(matched_ids)),
-            playlist_url=created["playlist_url"],
-            links=[ExportLink(**link_entry)],
-        )
-
-    # yt_to_spotify connected mode
-    token_row = await converter.get_valid_provider_token(db, session_id, "spotify")
+    # Connected Mode via Google OAuth 2.0 + YouTube Data API v3
+    session_id = _get_session_id(request)
+    token_row = await converter.get_valid_google_token(db, session_id)
     if token_row is None:
         raise HTTPException(
             status_code=401,
-            detail="Spotify account is not connected. Authorize via GET /auth/spotify first.",
+            detail="Google account is not connected. Authorize via GET /auth/google first.",
         )
+
+    privacy = "public" if payload.public else "unlisted"
     try:
-        created = await spotify_client.create_spotify_playlist(
+        created = await youtube_client.create_youtube_playlist(
             access_token=token_row.access_token,
-            name=playlist_title,
-            track_uris=matched_ids,
-            public=payload.public,
+            title=playlist_title,
+            video_ids=matched_ids,
+            privacy_status=privacy,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     link_entry = {
         "part": 1,
-        "url": created["playlist_url"],
+        "url": created["yt_music_url"],
+        "youtube_url": created["youtube_url"],
+        "yt_music_url": created["yt_music_url"],
         "track_count": created["added_count"],
         "item_ids": matched_ids,
     }
     job.result_links_json = json.dumps([link_entry])
     await db.commit()
+
     return ExportResponse(
         job_id=job.job_id,
         mode="connected",
-        direction=job.direction,  # type: ignore[arg-type]
         playlist_name=playlist_title,
         total_exported=created["added_count"],
         skipped_count=created.get("skipped_count", 0) + (len(tracks) - len(matched_ids)),
-        playlist_url=created["playlist_url"],
+        playlist_url=created["yt_music_url"],
+        youtube_url=created["youtube_url"],
+        yt_music_url=created["yt_music_url"],
         links=[ExportLink(**link_entry)],
     )
 
 
 # ------------------------------
-# OAuth 2.0 Routes (/auth/google & /auth/spotify)
+# Google OAuth 2.0 Routes (/auth/google & /auth/google/callback)
 # ------------------------------
 @app.get("/auth/status", response_model=AuthStatusResponse, tags=["auth"])
 async def auth_status(
@@ -601,11 +614,11 @@ async def auth_status(
     if is_new:
         _set_session_cookie(response, session_id)
 
-    stmt = select(OAuthToken).where(OAuthToken.session_id == session_id)
-    tokens = {row.provider: row for row in (await db.execute(stmt)).scalars().all()}
-
-    g_row = tokens.get("google")
-    s_row = tokens.get("spotify")
+    stmt = select(OAuthToken).where(
+        OAuthToken.session_id == session_id,
+        OAuthToken.provider == "google",
+    )
+    g_row = (await db.execute(stmt)).scalar_one_or_none()
     return AuthStatusResponse(
         google=AuthProviderStatus(
             connected=g_row is not None,
@@ -613,29 +626,24 @@ async def auth_status(
             account_id=g_row.account_id if g_row else None,
             account_name=g_row.account_name if g_row else None,
         ),
-        spotify=AuthProviderStatus(
-            connected=s_row is not None,
-            configured=bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET),
-            account_id=s_row.account_id if s_row else None,
-            account_name=s_row.account_name if s_row else None,
-        ),
+        gemini_configured=bool(GEMINI_API_KEY),
     )
 
 
 @app.post("/auth/logout", tags=["auth"])
 async def auth_logout(
     request: Request,
-    provider: Optional[str] = Query(default=None, pattern="^(google|spotify)$"),
     db: AsyncSession = Depends(get_db),
 ):
     session_id = _get_session_id(request)
     if session_id:
-        stmt = delete(OAuthToken).where(OAuthToken.session_id == session_id)
-        if provider:
-            stmt = stmt.where(OAuthToken.provider == provider)
+        stmt = delete(OAuthToken).where(
+            OAuthToken.session_id == session_id,
+            OAuthToken.provider == "google",
+        )
         await db.execute(stmt)
         await db.commit()
-    return {"status": "disconnected", "provider": provider or "all"}
+    return {"status": "disconnected", "provider": "google"}
 
 
 @app.get("/auth/google", tags=["auth"])
@@ -737,111 +745,6 @@ async def auth_google_callback(
 
     redirect_resp = RedirectResponse(
         url=_safe_redirect_target(redirect_base, urlencode({"connected": "google"})),
-        status_code=302,
-    )
-    _set_session_cookie(redirect_resp, session_id)
-    return redirect_resp
-
-
-@app.get("/auth/spotify", tags=["auth"])
-async def auth_spotify_login(
-    request: Request,
-    redirect_to: Optional[str] = Query(default=None),
-):
-    if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
-        raise HTTPException(
-            status_code=503,
-            detail="Spotify OAuth is not configured. Set SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.",
-        )
-
-    _prune_expired_oauth_states()
-    session_id, _ = _get_or_create_session_id(request)
-    state = secrets.token_urlsafe(24)
-    _oauth_states[state] = {
-        "provider": "spotify",
-        "session_id": session_id,
-        "redirect_to": redirect_to or FRONTEND_URL,
-        "created_at": time.time(),
-    }
-
-    params = {
-        "client_id": SPOTIFY_CLIENT_ID,
-        "response_type": "code",
-        "redirect_uri": SPOTIFY_REDIRECT_URI,
-        "scope": "playlist-modify-public playlist-modify-private playlist-read-private",
-        "state": state,
-        "show_dialog": "false",
-    }
-    redirect_resp = RedirectResponse(
-        url=f"https://accounts.spotify.com/authorize?{urlencode(params)}",
-        status_code=302,
-    )
-    _set_session_cookie(redirect_resp, session_id)
-    return redirect_resp
-
-
-@app.get("/auth/spotify/callback", tags=["auth"])
-async def auth_spotify_callback(
-    code: Optional[str] = Query(default=None),
-    state: Optional[str] = Query(default=None),
-    error: Optional[str] = Query(default=None),
-    db: AsyncSession = Depends(get_db),
-):
-    _prune_expired_oauth_states()
-    state_entry = _oauth_states.pop(state, None) if state else None
-    if state_entry is None or state_entry.get("provider") != "spotify":
-        raise HTTPException(status_code=400, detail="Invalid or expired Spotify OAuth state.")
-
-    redirect_base = state_entry.get("redirect_to") or FRONTEND_URL
-    if error or not code:
-        return RedirectResponse(
-            url=_safe_redirect_target(redirect_base, urlencode({"auth_error": error or "missing_code"})),
-            status_code=302,
-        )
-
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        token_resp = await client.post(
-            "https://accounts.spotify.com/api/token",
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": SPOTIFY_REDIRECT_URI,
-            },
-            auth=(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET),
-        )
-    if token_resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Spotify token exchange failed: {token_resp.text}")
-
-    token_data = token_resp.json()
-    access_token = token_data["access_token"]
-    expires_in = int(token_data.get("expires_in", 3600))
-    try:
-        profile = await spotify_client.fetch_spotify_user_profile(access_token)
-    except Exception:
-        profile = {}
-
-    session_id = state_entry["session_id"]
-    stmt = select(OAuthToken).where(
-        OAuthToken.session_id == session_id,
-        OAuthToken.provider == "spotify",
-    )
-    row = (await db.execute(stmt)).scalar_one_or_none()
-    if row is None:
-        row = OAuthToken(session_id=session_id, provider="spotify", access_token=access_token)
-        db.add(row)
-
-    row.access_token = access_token
-    if token_data.get("refresh_token"):
-        row.refresh_token = token_data["refresh_token"]
-    row.token_type = token_data.get("token_type")
-    row.scope = token_data.get("scope")
-    row.expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-    row.account_id = profile.get("id")
-    row.account_name = profile.get("display_name") or profile.get("id")
-    await db.commit()
-
-    redirect_resp = RedirectResponse(
-        url=_safe_redirect_target(redirect_base, urlencode({"connected": "spotify"})),
         status_code=302,
     )
     _set_session_cookie(redirect_resp, session_id)

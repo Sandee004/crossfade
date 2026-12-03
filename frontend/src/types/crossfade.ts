@@ -1,10 +1,11 @@
-export type Platform = 'spotify' | 'youtube';
-export type Direction = 'spotify_to_yt' | 'yt_to_spotify';
+export type PageRoute = 'home' | 'studio' | 'archive' | 'engine';
+export type InputMode = 'link' | 'screenshot';
+export type SourceType = 'spotify_link' | 'screenshot';
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed';
 export type TrackStatus = 'pending' | 'matched' | 'needs_review' | 'failed';
 export type ExportMode = 'guest' | 'connected';
 
-export interface CandidateItem {
+export interface CandidateMatch {
   id: string;
   title: string;
   channel: string;
@@ -14,10 +15,12 @@ export interface CandidateItem {
   url?: string | null;
 }
 
-export interface PreviewTrack {
+export interface EditableTrack {
+  id: string;
   title: string;
   artist: string;
-  duration: string;
+  all_artists?: string[];
+  duration?: string;
   duration_sec?: number | null;
 }
 
@@ -25,24 +28,34 @@ export interface PreviewResponse {
   title: string;
   cover_url?: string | null;
   track_count: number;
-  direction: Direction;
   curator?: string | null;
   source_url: string;
-  tracks_preview: PreviewTrack[];
+  tracks: {
+    title: string;
+    artist: string;
+    all_artists: string[];
+    duration: string;
+    duration_sec?: number | null;
+  }[];
 }
 
-export interface ConvertResponse {
-  job_id: string;
-  status: JobStatus;
-  direction: Direction;
-  playlist_name?: string | null;
-  cover_url?: string | null;
-  total_tracks: number;
+export interface PreviewImageResponse {
+  playlist_title: string;
+  track_count: number;
+  tracks: {
+    title: string;
+    artist: string;
+    all_artists: string[];
+    duration: string;
+    duration_sec?: number | null;
+  }[];
 }
 
 export interface ExportLink {
   part: number;
   url: string;
+  youtube_url: string;
+  yt_music_url: string;
   track_count: number;
   item_ids: string[];
 }
@@ -58,21 +71,31 @@ export interface JobTrackOut {
   confidence?: number | null;
   status: TrackStatus;
   needs_review: boolean;
-  candidates: CandidateItem[];
+  candidates: CandidateMatch[];
 }
 
 export interface JobDetailResponse {
   job_id: string;
-  direction: Direction;
-  source_url: string;
-  playlist_name?: string | null;
+  source_type: SourceType;
+  source_url?: string | null;
+  playlist_name: string;
   cover_url?: string | null;
   status: JobStatus;
   total_tracks: number;
   processed_tracks: number;
+  created_at?: string | null;
   error_message?: string | null;
   result_links: ExportLink[];
   tracks: JobTrackOut[];
+}
+
+export interface ConvertResponse {
+  job_id: string;
+  status: JobStatus;
+  source_type: SourceType;
+  playlist_name: string;
+  cover_url?: string | null;
+  total_tracks: number;
 }
 
 export interface StreamTrackEvent {
@@ -88,7 +111,7 @@ export interface StreamTrackEvent {
   confidence?: number | null;
   status?: string | null;
   needs_review?: boolean;
-  candidates?: CandidateItem[];
+  candidates?: CandidateMatch[];
   result_links?: ExportLink[];
   error?: string | null;
 }
@@ -106,22 +129,21 @@ export interface SwapResponse {
 export interface ExportResponse {
   job_id: string;
   mode: ExportMode;
-  direction: Direction;
   playlist_name: string;
   total_exported: number;
   skipped_count: number;
   playlist_url?: string | null;
+  youtube_url?: string | null;
+  yt_music_url?: string | null;
   links: ExportLink[];
 }
 
-export interface AuthProviderStatus {
-  connected: boolean;
-  configured: boolean;
-  account_id?: string | null;
-  account_name?: string | null;
-}
-
 export interface AuthStatusResponse {
-  google: AuthProviderStatus;
-  spotify: AuthProviderStatus;
+  google: {
+    connected: boolean;
+    configured: boolean;
+    account_id?: string | null;
+    account_name?: string | null;
+  };
+  gemini_configured: boolean;
 }

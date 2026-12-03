@@ -1,78 +1,90 @@
 import React from 'react';
-import { Disc3 } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import type { InputMode, PageRoute } from '../types/crossfade';
 
-export const Footer: React.FC = () => {
-  //const [email, setEmail] = useState('');
-  // const [subscribed, setSubscribed] = useState(false);
+interface FooterProps {
+  onNavigate: (page: PageRoute) => void;
+  onLaunchStudio: (mode: InputMode) => void;
+}
 
-  // const handleSubmit = (e: React.FormEvent) => {
-  //   e.preventDefault();
-  //   if (!email.includes('@')) return;
-  //   setSubscribed(true);
-  //   setEmail('');
-  // };
-
+export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) => {
   return (
-    <footer className="border-t border-black/[0.08] dark:border-zinc-800/80 py-14 bg-white/70 dark:bg-graphite/40">
-      <div className="max-w-6xl mx-auto px-5 grid md:grid-cols-12 gap-10 items-start">
+    <footer className="border-t-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid md:grid-cols-12 gap-10">
         <div className="md:col-span-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Disc3 className="w-5 h-5 text-amber-600 dark:text-brass" />
-            <span className="font-display font-bold tracking-tight">CROSSFADE</span>
+          <div className="flex items-center gap-2.5">
+            <span className="w-6 h-6 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-display font-extrabold text-xs flex items-center justify-center">
+              CF
+            </span>
+            <span className="font-display font-extrabold tracking-tight">CROSSFADE</span>
           </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm leading-relaxed">
-            Built for listeners who curate across platforms. Fast deterministic track matching with zero forced walls.
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-sm leading-relaxed">
+            Zero-API-key Spotify embed parsing and Gemini Vision Wrapped screenshot extraction—built to ship clean
+            YouTube &amp; YouTube Music playlists without forced signup walls.
           </p>
         </div>
 
-        <div className="md:col-span-3 flex flex-col gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-          <span className="font-mono uppercase tracking-widest text-[10px] text-zinc-400 mb-1">Navigate</span>
-          <a href="#converter" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-            Converter
-          </a>
-          <a href="#how-it-works" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-            Matching Engine
-          </a>
-          <a href="#modes" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-            Guest vs. Sync
-          </a>
-          <a href="#faq" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-            FAQ
-          </a>
+        <div className="md:col-span-3 space-y-2.5 font-mono text-xs uppercase tracking-wider">
+          <p className="text-zinc-500 dark:text-zinc-500 mb-2">Index</p>
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="block hover:text-signal dark:hover:text-volt transition-colors"
+          >
+            01 // Overview
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('studio')}
+            className="block hover:text-signal dark:hover:text-volt transition-colors"
+          >
+            02 // Converter Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('archive')}
+            className="block hover:text-signal dark:hover:text-volt transition-colors"
+          >
+            03 // Conversion Archive
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('engine')}
+            className="block hover:text-signal dark:hover:text-volt transition-colors"
+          >
+            04 // Matching Engine
+          </button>
         </div>
 
-        {/* <div className="md:col-span-4 space-y-2.5">
-          <span className="font-mono uppercase tracking-widest text-[10px] text-zinc-400">
-            Changelog & Apple Music Beta
-          </span>
-          {subscribed ? (
-            <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-spotify font-medium py-2">
-              <Check className="w-4 h-4" />
-              <span>You’re on the list for new platform drops.</span>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex gap-2">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@domain.com"
-                className="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-obsidian border border-zinc-300 dark:border-zinc-700 text-xs focus:outline-none focus:ring-1 focus:ring-brass"
-              />
-              <button
-                type="submit"
-                className="px-3.5 py-2 rounded-xl bg-zinc-900 dark:bg-[#F4F2EC] text-white dark:text-obsidian text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90"
-              >
-                Join <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          )}
-        </div> */}
+        <div className="md:col-span-4 space-y-3">
+          <p className="font-mono text-xs uppercase tracking-wider text-zinc-500">
+            Quick Entry
+          </p>
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+            Guest links chunk automatically at 50 tracks for instant playback on YouTube &amp; YouTube Music.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onLaunchStudio('link')}
+              className="px-3.5 py-2 border-[1.5px] border-pitch dark:border-hairline font-mono text-[11px] uppercase font-semibold inline-flex items-center gap-1 hover:border-signal dark:hover:border-volt"
+            >
+              Spotify Link <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onLaunchStudio('screenshot')}
+              className="px-3.5 py-2 border-[1.5px] border-pitch dark:border-volt bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-[11px] uppercase font-bold inline-flex items-center gap-1 hover:opacity-90"
+            >
+              Wrapped Scan <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-5 mt-10 pt-6 border-t border-zinc-200/70 dark:border-zinc-800/70 flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px] font-mono text-zinc-500">
-        <span>© {new Date().getFullYear()} CROSSFADE AUDIO TOOLS</span>
-        <span>SPOTIFY ↔ YOUTUBE BI-DIRECTIONAL TRANSFER</span>
+      <div className="border-t border-pitch/20 dark:border-hairline px-4 sm:px-6 py-4 max-w-7xl mx-auto flex flex-col sm:flex-row justify-between gap-2 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+        <span>© {new Date().getFullYear()} CROSSFADE // YT-ENGINE V2</span>
+        <span>SPOTIFY EMBED + GEMINI VISION → YOUTUBE &amp; YT MUSIC</span>
       </div>
     </footer>
   );

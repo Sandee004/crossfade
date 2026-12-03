@@ -15,27 +15,24 @@ else:
     load_dotenv()
 
 # ------------------------------
-# Core Crossfade Settings
+# Core Crossfade V2 Settings
 # ------------------------------
 APP_NAME = "Crossfade"
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 
 SCORE_MATCH_THRESHOLD = float(os.getenv("SCORE_MATCH_THRESHOLD", "0.75"))
 YT_GUEST_CHUNK_SIZE = int(os.getenv("YT_GUEST_CHUNK_SIZE", "50"))
-SPOTIFY_BATCH_SIZE = int(os.getenv("SPOTIFY_BATCH_SIZE", "100"))
 YT_SEARCH_DELAY_MIN = float(os.getenv("YT_SEARCH_DELAY_MIN", "0.5"))
 YT_SEARCH_DELAY_MAX = float(os.getenv("YT_SEARCH_DELAY_MAX", "1.2"))
 YT_SEARCH_CANDIDATES = int(os.getenv("YT_SEARCH_CANDIDATES", "5"))
 TOP_CANDIDATES_LIMIT = int(os.getenv("TOP_CANDIDATES_LIMIT", "3"))
+MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(5 * 1024 * 1024)))  # 5 MB
 
 # ------------------------------
-# Spotify API & OAuth 2.0
+# Gemini Vision (Screenshot / Wrapped Extraction)
 # ------------------------------
-SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "3e45408b822b46f985dbabc116d3fda2")
-SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "6b1f0f5f3db5465fbb4d31eeb311bbdd")
-SPOTIFY_REDIRECT_URI = os.getenv(
-    "SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8000/auth/spotify/callback"
-)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "AQ.Ab8RN6L7XcWZyvRFEMgdEkYPwpFuioyqK41H5yS3LtaUCxpl2w")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # ------------------------------
 # Google / YouTube Data API v3 OAuth 2.0
@@ -49,7 +46,7 @@ GOOGLE_REDIRECT_URI = os.getenv(
 # ------------------------------
 # Session / Frontend URLs
 # ------------------------------
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:5173")
 SESSION_SECRET = os.getenv("SESSION_SECRET") or secrets.token_urlsafe(32)
 SESSION_COOKIE_NAME = "crossfade_sid"
 

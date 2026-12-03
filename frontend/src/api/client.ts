@@ -1,24 +1,30 @@
 import type {
   AuthStatusResponse,
   ConvertResponse,
-  Direction,
+  EditableTrack,
   ExportMode,
   ExportResponse,
   JobDetailResponse,
-  Platform,
+  PreviewImageResponse,
   PreviewResponse,
+  SourceType,
   StreamTrackEvent,
   SwapResponse,
-} from './types';
+} from '../types/crossfade';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
-export function directionFromPlatform(source: Platform): Direction {
-  return source === 'spotify' ? 'spotify_to_yt' : 'yt_to_spotify';
-}
-
-export function platformFromDirection(direction: Direction): Platform {
-  return direction === 'spotify_to_yt' ? 'spotify' : 'youtube';
+async function parseErrorDetail(response: Response): Promise<string> {
+  let detail = `Request failed (${response.status})`;
+  try {
+    const data = await response.json();
+    if (typeof data?.detail === 'string') {
+      detail = data.detail;
+    }
+  } catch {
+    // keep default detail
+  }
+  return detail;
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -32,18 +38,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    let detail = `Request failed (${response.status})`;
-    try {
-      const data = await response.json();
-      if (typeof data?.detail === 'string') {
-        detail = data.detail;
-      }
-    } catch {
-      // keep fallback detail
-    }
-    throw new Error(detail);
+    throw new Error(await parseErrorDetail(response));
   }
-
   return (await response.json()) as T;
 }
 
@@ -51,32 +47,65 @@ export function getAuthStatus(): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>('/auth/status');
 }
 
-export function logoutAuth(provider?: 'google' | 'spotify'): Promise<{ status: string; provider: string }> {
-  const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
-  return requestJson(`/auth/logout${query}`, { method: 'POST' });
+export function logoutGoogle(): Promise<{ status: string; provider: string }> {
+  return requestJson('/auth/logout', { method: 'POST' });
 }
 
-export function getOAuthConnectUrl(provider: 'google' | 'spotify'): string {
+export function getGoogleConnectUrl(): string {
   const redirectTo = encodeURIComponent(window.location.origin);
-  return `${API_BASE}/auth/${provider}?redirect_to=${redirectTo}`;
+  return `${API_BASE}/auth/google?redirect_to=${redirectTo}`;
 }
 
-export function previewPlaylist(url: string, direction?: Direction): Promise<PreviewResponse> {
+export function previewSpotifyLink(url: string): Promise<PreviewResponse> {
   return requestJson<PreviewResponse>('/api/preview', {
     method: 'POST',
-    body: JSON.stringify({ url, direction }),
+    body: JSON.stringify({ url }),
   });
 }
 
-export function startConversion(
-  url: string,
-  direction?: Direction,
-  playlistName?: string
-): Promise<ConvertResponse> {
+export async function previewScreenshotImage(file: File): Promise<PreviewImageResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${API_BASE}/api/preview-image`, {
+    method: 'POST',
+    credentials: 'include',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorDetail(response));
+  }
+  return (await response.json()) as PreviewImageResponse;
+}
+
+export function startConversionJob(params: {
+  sourceType: SourceType;
+  url?: string;
+  playlistName?: string;
+  coverUrl?: string | null;
+  tracks: EditableTrack[];
+}): Promise<ConvertResponse> {
   return requestJson<ConvertResponse>('/api/convert', {
     method: 'POST',
-    body: JSON.stringify({ url, direction, playlist_name: playlistName }),
+    body: JSON.stringify({
+      source_type: params.sourceType,
+      url: params.url || null,
+      playlist_name: params.playlistName || null,
+      cover_url: params.coverUrl || null,
+      tracks: params.tracks.map((t) => ({
+        title: t.title,
+        artist: t.artist,
+        all_artists: t.all_artists ?? (t.artist ? [t.artist] : []),
+        duration: t.duration ?? '',
+        duration_sec: t.duration_sec ?? null,
+      })),
+    }),
   });
+}
+
+export function listArchiveJobs(limit = 30): Promise<JobDetailResponse[]> {
+  return requestJson<JobDetailResponse[]>(`/api/jobs?limit=${limit}`);
 }
 
 export function getConversionJob(jobId: string): Promise<JobDetailResponse> {

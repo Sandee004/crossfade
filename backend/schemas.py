@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-Direction = Literal["spotify_to_yt", "yt_to_spotify"]
+SourceType = Literal["spotify_link", "screenshot"]
 JobStatus = Literal["pending", "running", "completed", "failed"]
 TrackStatus = Literal["pending", "matched", "needs_review", "failed"]
 ExportMode = Literal["guest", "connected"]
@@ -17,46 +17,55 @@ class CandidateItem(BaseModel):
     url: Optional[str] = None
 
 
-class PreviewTrack(BaseModel):
-    title: str
-    artist: str
+class InputTrack(BaseModel):
+    title: str = Field(..., min_length=1)
+    artist: str = Field(default="")
+    all_artists: list[str] = Field(default_factory=list)
     duration: str = ""
     duration_sec: Optional[int] = None
 
 
 class PreviewRequest(BaseModel):
-    url: str = Field(..., min_length=5, description="Spotify or YouTube playlist URL")
-    direction: Optional[Direction] = None
+    url: str = Field(..., min_length=5, description="Public Spotify playlist URL")
 
 
 class PreviewResponse(BaseModel):
     title: str
     cover_url: Optional[str] = None
     track_count: int
-    direction: Direction
     curator: Optional[str] = None
     source_url: str
-    tracks_preview: list[PreviewTrack] = Field(default_factory=list)
+    tracks: list[InputTrack] = Field(default_factory=list)
+
+
+class PreviewImageResponse(BaseModel):
+    playlist_title: str
+    track_count: int
+    tracks: list[InputTrack] = Field(default_factory=list)
 
 
 class ConvertRequest(BaseModel):
-    url: str = Field(..., min_length=5, description="Spotify or YouTube playlist URL")
-    direction: Optional[Direction] = None
+    source_type: SourceType = "spotify_link"
+    url: Optional[str] = None
     playlist_name: Optional[str] = None
+    cover_url: Optional[str] = None
+    tracks: Optional[list[InputTrack]] = None
 
 
 class ConvertResponse(BaseModel):
     job_id: str
     status: JobStatus
-    direction: Direction
-    playlist_name: Optional[str] = None
+    source_type: SourceType
+    playlist_name: str
     cover_url: Optional[str] = None
     total_tracks: int
 
 
 class ExportLink(BaseModel):
     part: int
-    url: str
+    url: str  # primary URL (YouTube Music)
+    youtube_url: str
+    yt_music_url: str
     track_count: int
     item_ids: list[str] = Field(default_factory=list)
 
@@ -77,13 +86,14 @@ class JobTrackOut(BaseModel):
 
 class JobDetailResponse(BaseModel):
     job_id: str
-    direction: Direction
-    source_url: str
-    playlist_name: Optional[str] = None
+    source_type: SourceType
+    source_url: Optional[str] = None
+    playlist_name: str
     cover_url: Optional[str] = None
     status: JobStatus
     total_tracks: int
     processed_tracks: int
+    created_at: Optional[str] = None
     error_message: Optional[str] = None
     result_links: list[ExportLink] = Field(default_factory=list)
     tracks: list[JobTrackOut] = Field(default_factory=list)
@@ -132,11 +142,12 @@ class ExportRequest(BaseModel):
 class ExportResponse(BaseModel):
     job_id: str
     mode: ExportMode
-    direction: Direction
     playlist_name: str
     total_exported: int
     skipped_count: int = 0
     playlist_url: Optional[str] = None
+    youtube_url: Optional[str] = None
+    yt_music_url: Optional[str] = None
     links: list[ExportLink] = Field(default_factory=list)
 
 
@@ -149,4 +160,4 @@ class AuthProviderStatus(BaseModel):
 
 class AuthStatusResponse(BaseModel):
     google: AuthProviderStatus
-    spotify: AuthProviderStatus
+    gemini_configured: bool

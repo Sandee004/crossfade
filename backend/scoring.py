@@ -16,7 +16,7 @@ NOISE_PENALTIES: tuple[tuple[str, re.Pattern[str], float], ...] = (
     ("live", re.compile(r"\blive\b", re.IGNORECASE), 0.22),
 )
 
-# YouTube clutter tags stripped before Spotify search and clean title comparison
+# YouTube clutter tags stripped for clean title comparison
 _YT_BRACKET_CLUTTER = re.compile(
     r"[\(\[\{]\s*(?:"
     r"official(?:\s+music)?\s+video|official\s+audio|official\s+lyric(?:s)?\s+video|"
@@ -108,16 +108,14 @@ def clean_youtube_clutter(title: str) -> str:
         return ""
     cleaned = _YT_BRACKET_CLUTTER.sub(" ", title)
     cleaned = _YT_TRAILING_CLUTTER.sub("", cleaned)
-    # Remove empty brackets left behind
     cleaned = re.sub(r"[\(\[\{]\s*[\)\]\}]", " ", cleaned)
-    # Remove standalone 4K / UHD / HD / HQ / MV tokens at boundaries
     cleaned = re.sub(r"\b(?:4k|uhd|hd|hq|mv|m/v)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s*[-–—|]+\s*$", "", cleaned)
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
 def clean_title_for_matching(title: str) -> str:
-    """Clean track title for deterministic similarity and search queries."""
+    """Clean track title for deterministic similarity comparison."""
     if not title:
         return ""
     cleaned = clean_youtube_clutter(title)
@@ -128,7 +126,7 @@ def clean_title_for_matching(title: str) -> str:
 
 
 def clean_title_for_search(title: str) -> str:
-    """Produce a readable, punctuation-light title suitable for search queries."""
+    """Produce a readable, punctuation-light title suitable for YouTube search queries."""
     if not title:
         return ""
     cleaned = clean_youtube_clutter(title)
@@ -144,42 +142,6 @@ def build_cache_key(artist: str, title: str) -> str:
     primary = normalize_text(extract_primary_artist(artist))
     clean_title = clean_title_for_matching(title)
     return f"{primary}::{clean_title}"
-
-
-def parse_youtube_title(raw_title: str, channel: str = "") -> tuple[str, str, str]:
-    """
-    Parse a YouTube video title + channel into (artist, title, search_query).
-
-    Handles 'Artist - Track Title (Official Video)' and plain 'Track Title'.
-    """
-    cleaned_clutter = clean_youtube_clutter(raw_title)
-    clean_channel = _CHANNEL_NOISE_RE.sub("", channel or "").strip()
-
-    parts = _TITLE_SEPARATOR_RE.split(cleaned_clutter, maxsplit=1)
-    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        left, right = parts[0].strip(), parts[1].strip()
-        norm_channel = normalize_text(clean_channel)
-        norm_left = normalize_text(left)
-        norm_right = normalize_text(right)
-
-        # Handle reversed 'Title - Artist' when channel explicitly matches the right side
-        if (
-            norm_channel
-            and norm_right
-            and norm_right in norm_channel
-            and norm_left not in norm_channel
-        ):
-            artist, title = right, left
-        else:
-            artist, title = left, right
-    else:
-        artist = clean_channel
-        title = cleaned_clutter
-
-    search_title = clean_title_for_search(title)
-    search_artist = extract_primary_artist(artist)
-    search_query = f"{search_title} {search_artist}".strip() if search_artist else search_title
-    return artist, title, search_query
 
 
 def _string_similarity(a: str, b: str) -> float:
@@ -214,25 +176,24 @@ def _strip_artist_prefix_from_title(candidate_title: str, artist_names: list[str
     return candidate_title
 
 
-def _compute_title_score(
+def _compute_title_similarity(
     source_title: str,
     candidate_title: str,
     artist_hints: list[str],
 ) -> float:
-    """Compute Title Match score (+0.40 max)."""
+    """Return title similarity in [0.0, 1.0]."""
     clean_src = clean_title_for_matching(source_title)
     clean_cand_full = clean_title_for_matching(candidate_title)
     stripped_cand = clean_title_for_matching(
         _strip_artist_prefix_from_title(candidate_title, artist_hints)
     )
-    sim = max(
+    return max(
         _string_similarity(clean_src, clean_cand_full),
         _string_similarity(clean_src, stripped_cand),
     )
-    return 0.40 * sim
 
 
-def _compute_artist_score(
+def _compute_artist_ratio(
     source_primary_artist: str,
     source_all_artists: list[str],
     candidate_title: str,
@@ -240,13 +201,12 @@ def _compute_artist_score(
     candidate_artists: Optional[list[str]] = None,
 ) -> tuple[float, bool]:
     """
-    Compute Artist Match score (+0.30 max).
+    Compute normalized Artist Match ratio in [0.0, 1.0].
 
-    Returns (score, is_topic_or_verified_artist_channel).
+    Returns (ratio, is_topic_or_verified_artist_channel).
     """
     primary_norm = normalize_text(source_primary_artist)
     if not primary_norm:
-        # No source artist metadata available (e.g. generic YouTube upload without artist)
         return 0.0, False
 
     raw_channel_lower = (candidate_channel or "").lower()
@@ -258,47 +218,46 @@ def _compute_artist_score(
     if clean_channel_norm and clean_channel_norm not in cand_artist_norms:
         cand_artist_norms.append(clean_channel_norm)
 
-    # Full points if primary artist is in the channel/artist list
+    # Full points if primary artist appears in the YouTube channel name
     for cand_art in cand_artist_norms:
         if primary_norm == cand_art or primary_norm in cand_art or cand_art in primary_norm:
-            return 0.30, is_topic_channel or (primary_norm == cand_art)
+            return 1.0, is_topic_channel or (primary_norm == cand_art)
 
-    # Check fuzzy match against channel/artist names
     best_art_sim = max(
         (_string_similarity(primary_norm, cand_art) for cand_art in cand_artist_norms),
         default=0.0,
     )
     if best_art_sim >= 0.85:
-        return 0.30 * best_art_sim, is_topic_channel
+        return best_art_sim, is_topic_channel
 
-    # Check if primary artist appears inside the candidate title (e.g. 'Burna Boy - Last Last')
+    # Strong partial if primary artist appears inside the candidate video title
     if primary_norm in cand_title_norm:
-        return 0.25, False
+        return 0.85, False
 
-    # Check featured/secondary artists
+    # Featured/secondary artists
     for alt_artist in source_all_artists:
         alt_norm = normalize_text(alt_artist)
         if not alt_norm:
             continue
         if any(alt_norm in cand_art or cand_art in alt_norm for cand_art in cand_artist_norms):
-            return 0.18, False
+            return 0.60, False
         if alt_norm in cand_title_norm:
-            return 0.14, False
+            return 0.50, False
 
-    return 0.30 * max(best_art_sim - 0.3, 0.0) if best_art_sim > 0.5 else 0.0, False
+    return max(best_art_sim - 0.3, 0.0) if best_art_sim > 0.5 else 0.0, False
 
 
-def _compute_duration_score(source_sec: Optional[int], candidate_sec: Optional[int]) -> float:
+def _compute_duration_score(source_sec: int, candidate_sec: Optional[int]) -> float:
     """
-    Compute Duration Proximity score (+0.20 max).
+    Compute Duration Proximity score (+0.20 max) when source duration is known.
 
-    Within +-5s -> +0.20
-    Within +-15s -> +0.10
-    16-45s -> linear decay from 0.06 down to 0.01
-    Off by >45s -> 0.0
+    Within ±5s -> +0.20
+    Within ±15s -> +0.10
+    16-45s -> partial decay
+    Off by >45s (or unknown candidate duration) -> 0.0
     """
-    if source_sec is None or candidate_sec is None or source_sec <= 0 or candidate_sec <= 0:
-        return 0.05  # neutral partial when platform omits duration
+    if candidate_sec is None or candidate_sec <= 0:
+        return 0.0
 
     delta = abs(int(source_sec) - int(candidate_sec))
     if delta <= 5:
@@ -314,21 +273,10 @@ def _compute_bonus_score(
     candidate_title: str,
     candidate_channel: str,
     exact_channel_match: bool,
-    direction: str,
-    title_score: float,
-    artist_score: float,
 ) -> float:
-    """Compute Bonus (+0.10 max) for official audio, Topic channel, or verified artist."""
+    """Compute Channel Quality Bonus (+0.10 max) for official audio, Topic, or verified artist."""
     title_lower = (candidate_title or "").lower()
     channel_lower = (candidate_channel or "").lower()
-
-    if direction == "yt_to_spotify":
-        # Official Spotify catalog release gets bonus when both artist and title strongly align
-        if title_score >= 0.32 and artist_score >= 0.24:
-            return 0.10
-        if title_score >= 0.32 and artist_score >= 0.15:
-            return 0.05
-        return 0.0
 
     is_topic = "- topic" in channel_lower
     is_official_audio = "official audio" in title_lower or "provided to youtube by" in title_lower
@@ -354,20 +302,19 @@ def _compute_noise_penalty(
     raw_candidate_channel: str = "",
 ) -> float:
     """
-    Compute Noise Penalties (-0.15 to -0.30).
-
-    Subtracts points if the candidate contains live, remix, cover, karaoke,
-    sped up, slowed, or instrumental unless that word is in the original title.
+    Subtract points (-0.15 to -0.30) if the YouTube candidate contains
+    live, remix, cover, karaoke, sped up, slowed, or instrumental
+    unless that exact word was in the input song title.
     """
     penalty = 0.0
     cand_haystack = f"{raw_candidate_title or ''} {raw_candidate_channel or ''}"
 
-    for _label, pattern, weight in NOISE_PENALTIES:
+    for label, pattern, weight in NOISE_PENALTIES:
         if pattern.search(raw_source_title or ""):
             continue
         if pattern.search(raw_candidate_title or ""):
             penalty += weight
-        elif _label in ("karaoke", "cover") and pattern.search(cand_haystack):
+        elif label in ("karaoke", "cover") and pattern.search(cand_haystack):
             penalty += weight * 0.8
 
     return min(penalty, 0.30)
@@ -383,36 +330,46 @@ def score_candidate(
     candidate_channel: str,
     candidate_artists: Optional[list[str]] = None,
     candidate_duration_sec: Optional[int] = None,
-    direction: str = "spotify_to_yt",
 ) -> float:
     """
-    Deterministic scoring algorithm (0.0 to 1.0) matching Crossfade spec:
-    - Title Match (+0.40 max)
-    - Artist Match (+0.30 max)
-    - Duration Proximity (+0.20 max)
-    - Official/Topic Bonus (+0.10 max)
-    - Noise Penalties (-0.15 to -0.30)
+    Deterministic scoring algorithm (0.0 to 1.0) per Crossfade V2 spec:
+
+    When source duration is known (Spotify links):
+      Title Match (+0.40) + Artist Match (+0.30) + Duration Proximity (+0.20)
+      + Channel Bonus (+0.10) - Noise Penalties (-0.15 to -0.30)
+
+    When source duration is absent (Wrapped / Screenshots):
+      Title Match (+0.50) + Artist Match (+0.40)
+      + Channel Bonus (+0.10) - Noise Penalties (-0.15 to -0.30)
     """
     all_artists = source_all_artists or ([source_primary_artist] if source_primary_artist else [])
     artist_hints = list(dict.fromkeys([source_primary_artist, *all_artists, *(candidate_artists or [])]))
     artist_hints = [a for a in artist_hints if a]
 
-    title_score = _compute_title_score(source_title, candidate_title, artist_hints)
-    artist_score, exact_channel_match = _compute_artist_score(
+    title_sim = _compute_title_similarity(source_title, candidate_title, artist_hints)
+    artist_ratio, exact_channel_match = _compute_artist_ratio(
         source_primary_artist=source_primary_artist,
         source_all_artists=all_artists,
         candidate_title=candidate_title,
         candidate_channel=candidate_channel,
         candidate_artists=candidate_artists,
     )
-    duration_score = _compute_duration_score(source_duration_sec, candidate_duration_sec)
+
+    has_duration = source_duration_sec is not None and source_duration_sec > 0
+    if has_duration:
+        title_score = 0.40 * title_sim
+        artist_score = 0.30 * artist_ratio
+        duration_score = _compute_duration_score(int(source_duration_sec), candidate_duration_sec)
+    else:
+        # Screenshot mode: redistribute 0.20 duration weight across Title (+0.50) and Artist (+0.40)
+        title_score = 0.50 * title_sim
+        artist_score = 0.40 * artist_ratio
+        duration_score = 0.0
+
     bonus_score = _compute_bonus_score(
         candidate_title=candidate_title,
         candidate_channel=candidate_channel,
         exact_channel_match=exact_channel_match,
-        direction=direction,
-        title_score=title_score,
-        artist_score=artist_score,
     )
     penalty = _compute_noise_penalty(
         raw_source_title=source_title,
@@ -437,9 +394,8 @@ def rank_candidates(
     source_all_artists: Optional[list[str]],
     source_duration_sec: Optional[int],
     candidates: list[dict[str, Any]],
-    direction: str,
 ) -> list[dict[str, Any]]:
-    """Score a list of raw platform candidates and return sorted descending."""
+    """Score a list of raw YouTube candidates and return sorted descending."""
     scored: list[dict[str, Any]] = []
     for cand in candidates:
         s = score_candidate(
@@ -451,7 +407,6 @@ def rank_candidates(
             candidate_channel=cand.get("channel", ""),
             candidate_artists=cand.get("artists"),
             candidate_duration_sec=cand.get("duration_sec"),
-            direction=direction,
         )
         item = dict(cand)
         item["score"] = s

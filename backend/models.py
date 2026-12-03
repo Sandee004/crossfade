@@ -10,31 +10,29 @@ def utcnow() -> datetime:
 
 
 class TrackCache(Base):
-    """Caches resolved Spotify <-> YouTube track mappings to avoid duplicate searches."""
+    """Caches resolved artist::title -> YouTube video ID mappings to avoid duplicate searches."""
 
     __tablename__ = "track_cache"
 
     cache_key: Mapped[str] = mapped_column(String, primary_key=True)
-    youtube_video_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
-    spotify_track_uri: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
+    youtube_video_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    youtube_title: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    youtube_channel: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     duration_sec: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    matched_title: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    matched_artist: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    matched_channel: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
 
 class ConversionJob(Base):
-    """Tracks each playlist conversion job and its generated output links."""
+    """Tracks each Spotify-link or Screenshot-to-YouTube conversion run."""
 
     __tablename__ = "conversion_jobs"
 
     job_id: Mapped[str] = mapped_column(String, primary_key=True)
-    direction: Mapped[str] = mapped_column(String, nullable=False)  # spotify_to_yt | yt_to_spotify
-    source_url: Mapped[str] = mapped_column(Text, nullable=False)
-    playlist_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    source_type: Mapped[str] = mapped_column(String, nullable=False)  # spotify_link | screenshot
+    source_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    playlist_name: Mapped[str] = mapped_column(String, nullable=False)
     cover_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String, nullable=False, default="pending"
@@ -57,7 +55,7 @@ class ConversionJob(Base):
 
 
 class JobTrack(Base):
-    """Stores per-track matching status, confidence, and top candidates for crash recovery & swaps."""
+    """Stores per-track matching status, confidence, and top 3 YouTube candidates."""
 
     __tablename__ = "job_tracks"
 
@@ -68,9 +66,8 @@ class JobTrack(Base):
     track_index: Mapped[int] = mapped_column(Integer, nullable=False)
     source_title: Mapped[str] = mapped_column(String, nullable=False)
     source_artist: Mapped[str] = mapped_column(String, nullable=False)
-    source_all_artists: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON array
+    source_all_artists: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     source_duration_sec: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    source_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     matched_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(
@@ -82,14 +79,14 @@ class JobTrack(Base):
 
 
 class OAuthToken(Base):
-    """Stores connected Google / Spotify OAuth credentials per browser session."""
+    """Stores Google OAuth credentials per browser session for YouTube library saving."""
 
     __tablename__ = "oauth_tokens"
     __table_args__ = (UniqueConstraint("session_id", "provider", name="uq_session_provider"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     session_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    provider: Mapped[str] = mapped_column(String, nullable=False)  # google | spotify
+    provider: Mapped[str] = mapped_column(String, nullable=False, default="google")
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     token_type: Mapped[Optional[str]] = mapped_column(String, nullable=True)

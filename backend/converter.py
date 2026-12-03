@@ -9,15 +9,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import (
-    SPOTIFY_CLIENT_ID,
-    SPOTIFY_CLIENT_SECRET,
     TOP_CANDIDATES_LIMIT,
     YT_SEARCH_DELAY_MAX,
     YT_SEARCH_DELAY_MIN,
 )
 from database import AsyncSessionLocal
 from models import ConversionJob, JobTrack, OAuthToken, TrackCache, utcnow
-from schemas import CandidateItem, Direction, ExportLink, JobTrackOut, StreamTrackEvent
+from schemas import (
+    CandidateItem,
+    ConvertRequest,
+    ExportLink,
+    JobTrackOut,
+    StreamTrackEvent,
+)
 from scoring import (
     build_cache_key,
     classify_score,
@@ -66,26 +70,6 @@ class JobStreamBroker:
 stream_broker = JobStreamBroker()
 
 
-def infer_direction(url: str, explicit: Optional[Direction] = None) -> Direction:
-    """Infer conversion direction from URL or validate an explicitly provided direction."""
-    lower = (url or "").strip().lower()
-    if "open.spotify.com" in lower or lower.startswith("spotify:playlist:"):
-        detected: Direction = "spotify_to_yt"
-    elif "youtube.com" in lower or "youtu.be" in lower:
-        detected = "yt_to_spotify"
-    elif explicit is not None:
-        return explicit
-    else:
-        raise ValueError("URL must be a valid Spotify or YouTube playlist link.")
-
-    if explicit is not None and explicit != detected:
-        raise ValueError(
-            f"URL belongs to {'Spotify' if detected == 'spotify_to_yt' else 'YouTube'}, "
-            f"which does not match selected direction '{explicit}'."
-        )
-    return detected
-
-
 def _parse_json_list(raw: Optional[str]) -> list[Any]:
     if not raw:
         return []
@@ -115,21 +99,37 @@ def job_track_to_schema(track: JobTrack) -> JobTrackOut:
 
 
 def parse_result_links(raw: Optional[str]) -> list[ExportLink]:
-    return [ExportLink(**item) for item in _parse_json_list(raw) if isinstance(item, dict)]
+    normalized: list[ExportLink] = []
+    for item in _parse_json_list(raw):
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url") or item.get("yt_music_url") or item.get("youtube_url") or ""
+        youtube_url = item.get("youtube_url") or url
+        yt_music_url = item.get("yt_music_url") or url
+        normalized.append(
+            ExportLink(
+                part=int(item.get("part", 1)),
+                url=url,
+                youtube_url=youtube_url,
+                yt_music_url=yt_music_url,
+                track_count=int(item.get("track_count", 0)),
+                item_ids=list(item.get("item_ids") or []),
+            )
+        )
+    return normalized
 
 
-async def get_valid_provider_token(
+async def get_valid_google_token(
     db: AsyncSession,
     session_id: Optional[str],
-    provider: str,
 ) -> Optional[OAuthToken]:
-    """Return a non-expired OAuthToken for the session/provider, refreshing if needed."""
+    """Return a non-expired Google OAuthToken for the session, refreshing if needed."""
     if not session_id:
         return None
 
     stmt = select(OAuthToken).where(
         OAuthToken.session_id == session_id,
-        OAuthToken.provider == provider,
+        OAuthToken.provider == "google",
     )
     token_row = (await db.execute(stmt)).scalar_one_or_none()
     if token_row is None:
@@ -143,11 +143,7 @@ async def get_valid_provider_token(
     if expires_at is not None and now >= (expires_at - timedelta(seconds=60)):
         if not token_row.refresh_token:
             return None
-        if provider == "spotify":
-            refreshed = await spotify_client.refresh_user_token(token_row.refresh_token)
-        else:
-            refreshed = await youtube_client.refresh_google_token(token_row.refresh_token)
-
+        refreshed = await youtube_client.refresh_google_token(token_row.refresh_token)
         token_row.access_token = refreshed["access_token"]
         if refreshed.get("refresh_token"):
             token_row.refresh_token = refreshed["refresh_token"]
@@ -159,72 +155,81 @@ async def get_valid_provider_token(
     return token_row
 
 
-async def fetch_playlist_preview(
-    db: AsyncSession,
-    url: str,
-    direction: Optional[Direction] = None,
-    session_id: Optional[str] = None,
-) -> dict[str, Any]:
-    """Fetch source playlist metadata and track list for preview or conversion setup."""
-    resolved_direction = infer_direction(url, direction)
-    if resolved_direction == "spotify_to_yt":
-        token_row = await get_valid_provider_token(db, session_id, "spotify")
-        user_token = token_row.access_token if token_row else None
-        data = await spotify_client.fetch_spotify_playlist(url, user_access_token=user_token)
-    else:
-        data = await youtube_client.extract_youtube_playlist(url)
-
-    data["direction"] = resolved_direction
-    return data
-
-
 async def create_conversion_job(
     db: AsyncSession,
-    url: str,
-    direction: Optional[Direction] = None,
-    playlist_name: Optional[str] = None,
-    session_id: Optional[str] = None,
+    payload: ConvertRequest,
 ) -> ConversionJob:
-    """Extract source playlist tracks and persist a pending ConversionJob + JobTrack rows."""
-    resolved_direction = infer_direction(url, direction)
-    if resolved_direction == "yt_to_spotify":
-        has_app_creds = bool(SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)
-        spotify_token = await get_valid_provider_token(db, session_id, "spotify")
-        if not has_app_creds and spotify_token is None:
-            raise RuntimeError(
-                "YouTube to Spotify conversion requires Spotify API credentials "
-                "(SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET) or a connected Spotify account."
-            )
+    """Create a pending ConversionJob + JobTrack rows from an edited manifest or Spotify embed URL."""
+    resolved_tracks: list[dict[str, Any]] = []
+    playlist_name = (payload.playlist_name or "").strip()
+    cover_url = payload.cover_url
+    source_url = payload.url
 
-    playlist = await fetch_playlist_preview(db, url, resolved_direction, session_id=session_id)
-    tracks = playlist.get("tracks") or []
-    if not tracks:
-        raise RuntimeError("No tracks found in playlist.")
+    if payload.tracks and len(payload.tracks) > 0:
+        for t in payload.tracks:
+            title = t.title.strip()
+            if not title:
+                continue
+            artist = (t.artist or "").strip()
+            all_artists = t.all_artists or ([artist] if artist else [])
+            resolved_tracks.append(
+                {
+                    "title": title,
+                    "artist": artist,
+                    "all_artists": all_artists,
+                    "duration_sec": t.duration_sec,
+                }
+            )
+        if not playlist_name:
+            playlist_name = (
+                "Wrapped / Recap Mix"
+                if payload.source_type == "screenshot"
+                else "Spotify Playlist"
+            )
+    elif payload.source_type == "spotify_link" and payload.url:
+        playlist = await spotify_client.fetch_spotify_playlist(payload.url)
+        source_url = playlist.get("source_url") or payload.url
+        if not playlist_name:
+            playlist_name = playlist.get("title") or "Spotify Playlist"
+        if not cover_url:
+            cover_url = playlist.get("cover_url")
+        for t in playlist.get("tracks") or []:
+            resolved_tracks.append(
+                {
+                    "title": t["title"],
+                    "artist": t.get("artist") or t.get("primary_artist") or "",
+                    "all_artists": t.get("all_artists") or [],
+                    "duration_sec": t.get("duration_sec"),
+                }
+            )
+    else:
+        raise ValueError("Provide either a public Spotify playlist URL or an extracted track list.")
+
+    if not resolved_tracks:
+        raise ValueError("No tracks available to convert.")
 
     job_id = str(uuid.uuid4())
     job = ConversionJob(
         job_id=job_id,
-        direction=playlist["direction"],
-        source_url=playlist["source_url"],
-        playlist_name=playlist_name or playlist.get("title") or "Converted Playlist",
-        cover_url=playlist.get("cover_url"),
+        source_type=payload.source_type,
+        source_url=source_url,
+        playlist_name=playlist_name,
+        cover_url=cover_url,
         status="pending",
-        total_tracks=len(tracks),
+        total_tracks=len(resolved_tracks),
         processed_tracks=0,
     )
     db.add(job)
 
-    for idx, track in enumerate(tracks):
-        all_artists = track.get("all_artists") or []
+    for idx, track in enumerate(resolved_tracks):
         db.add(
             JobTrack(
                 job_id=job_id,
                 track_index=idx,
                 source_title=track["title"],
-                source_artist=track.get("primary_artist") or "Unknown Artist",
-                source_all_artists=json.dumps(all_artists),
+                source_artist=track["artist"],
+                source_all_artists=json.dumps(track["all_artists"]),
                 source_duration_sec=track.get("duration_sec"),
-                source_id=track.get("uri") or track.get("id"),
                 status="pending",
             )
         )
@@ -234,10 +239,8 @@ async def create_conversion_job(
     return job
 
 
-def compute_guest_result_links(direction: str, tracks: list[JobTrack]) -> list[dict[str, Any]]:
-    """Build chunked Guest output links for Spotify -> YouTube jobs."""
-    if direction != "spotify_to_yt":
-        return []
+def compute_guest_result_links(tracks: list[JobTrack]) -> list[dict[str, Any]]:
+    """Build chunked Guest output links (both YouTube Music & YouTube) for matched tracks."""
     video_ids = [t.matched_id for t in sorted(tracks, key=lambda x: x.track_index) if t.matched_id]
     return youtube_client.build_guest_watch_links(video_ids)
 
@@ -246,7 +249,7 @@ async def recompute_job_result_links(db: AsyncSession, job: ConversionJob) -> li
     """Refresh stored result_links_json from current JobTrack matches."""
     stmt = select(JobTrack).where(JobTrack.job_id == job.job_id).order_by(JobTrack.track_index)
     tracks = list((await db.execute(stmt)).scalars().all())
-    links = compute_guest_result_links(job.direction, tracks)
+    links = compute_guest_result_links(tracks)
     if links:
         job.result_links_json = json.dumps(links)
         await db.commit()
@@ -257,40 +260,32 @@ async def _upsert_track_cache(
     db: AsyncSession,
     *,
     cache_key: str,
-    direction: str,
-    matched_id: str,
+    youtube_video_id: str,
+    youtube_title: Optional[str],
+    youtube_channel: Optional[str],
     duration_sec: Optional[int],
-    matched_title: Optional[str],
-    matched_artist: Optional[str],
-    matched_channel: Optional[str],
 ) -> None:
-    if not cache_key or not matched_id:
+    if not cache_key or not youtube_video_id:
         return
     cached = await db.get(TrackCache, cache_key)
     if cached is None:
-        cached = TrackCache(cache_key=cache_key)
+        cached = TrackCache(cache_key=cache_key, youtube_video_id=youtube_video_id)
         db.add(cached)
-
-    if direction == "spotify_to_yt":
-        cached.youtube_video_id = matched_id
     else:
-        cached.spotify_track_uri = matched_id
+        cached.youtube_video_id = youtube_video_id
 
+    if youtube_title:
+        cached.youtube_title = youtube_title
+    if youtube_channel:
+        cached.youtube_channel = youtube_channel
     if duration_sec is not None:
         cached.duration_sec = duration_sec
-    if matched_title:
-        cached.matched_title = matched_title
-    if matched_artist:
-        cached.matched_artist = matched_artist
-    if matched_channel:
-        cached.matched_channel = matched_channel
     cached.updated_at = utcnow()
 
 
 async def update_track_cache_from_swap(
     db: AsyncSession,
     *,
-    direction: str,
     track: JobTrack,
     matched_id: str,
     matched_candidate: Optional[dict[str, Any]],
@@ -300,45 +295,29 @@ async def update_track_cache_from_swap(
     await _upsert_track_cache(
         db,
         cache_key=cache_key,
-        direction=direction,
-        matched_id=matched_id,
+        youtube_video_id=matched_id,
+        youtube_title=(matched_candidate or {}).get("title"),
+        youtube_channel=(matched_candidate or {}).get("channel"),
         duration_sec=(matched_candidate or {}).get("duration_sec") or track.source_duration_sec,
-        matched_title=(matched_candidate or {}).get("title"),
-        matched_artist=track.source_artist,
-        matched_channel=(matched_candidate or {}).get("channel"),
     )
 
 
-def _candidate_from_cache(cached: TrackCache, direction: str) -> Optional[dict[str, Any]]:
-    if direction == "spotify_to_yt" and cached.youtube_video_id:
-        vid = cached.youtube_video_id
-        return {
-            "id": vid,
-            "title": cached.matched_title or vid,
-            "channel": cached.matched_channel or "Cached Match",
-            "duration": format_duration(cached.duration_sec),
-            "duration_sec": cached.duration_sec,
-            "score": 1.0,
-            "url": f"https://www.youtube.com/watch?v={vid}",
-        }
-    if direction == "yt_to_spotify" and cached.spotify_track_uri:
-        uri = cached.spotify_track_uri
-        track_id = uri.split(":")[-1]
-        return {
-            "id": uri,
-            "title": cached.matched_title or uri,
-            "channel": cached.matched_channel or cached.matched_artist or "Cached Match",
-            "duration": format_duration(cached.duration_sec),
-            "duration_sec": cached.duration_sec,
-            "score": 1.0,
-            "url": f"https://open.spotify.com/track/{track_id}",
-        }
-    return None
+def _candidate_from_cache(cached: TrackCache) -> dict[str, Any]:
+    vid = cached.youtube_video_id
+    return {
+        "id": vid,
+        "title": cached.youtube_title or vid,
+        "channel": cached.youtube_channel or "Cached Match",
+        "duration": format_duration(cached.duration_sec),
+        "duration_sec": cached.duration_sec,
+        "score": 1.0,
+        "url": f"https://www.youtube.com/watch?v={vid}",
+    }
 
 
-async def run_conversion_job(job_id: str, session_id: Optional[str] = None) -> None:
+async def run_conversion_job(job_id: str) -> None:
     """
-    Background worker that resolves all pending JobTrack items for a job,
+    Background worker that resolves pending JobTrack items via SQLite cache + yt-dlp,
     updates SQLite incrementally for crash recovery, and emits live SSE events.
     """
     try:
@@ -358,63 +337,41 @@ async def run_conversion_job(job_id: str, session_id: Optional[str] = None) -> N
             pending_tracks = [t for t in all_tracks if t.status == "pending"]
             completed_so_far = len(all_tracks) - len(pending_tracks)
 
-            spotify_token_row = await get_valid_provider_token(db, session_id, "spotify")
-            spotify_user_token = spotify_token_row.access_token if spotify_token_row else None
-
             did_yt_search_prev = False
 
             for track in pending_tracks:
                 cache_key = build_cache_key(track.source_artist, track.source_title)
                 cached = await db.get(TrackCache, cache_key)
-                cached_candidate = _candidate_from_cache(cached, job.direction) if cached else None
 
                 top_candidates: list[dict[str, Any]] = []
-                if cached_candidate is not None:
+                if cached is not None and cached.youtube_video_id:
+                    cached_candidate = _candidate_from_cache(cached)
                     top_candidates = [cached_candidate]
                     track.matched_id = cached_candidate["id"]
                     track.confidence = 1.0
                     track.status = "matched"
                     track.candidates_json = json.dumps(top_candidates)
                 else:
-                    if job.direction == "spotify_to_yt":
-                        if did_yt_search_prev:
-                            await asyncio.sleep(random.uniform(YT_SEARCH_DELAY_MIN, YT_SEARCH_DELAY_MAX))
-                        query = f"{clean_title_for_search(track.source_title)} {extract_primary_artist(track.source_artist)}".strip()
-                        try:
-                            raw_candidates = await youtube_client.search_youtube_tracks(query)
-                            did_yt_search_prev = True
-                        except RuntimeError as exc:
-                            # Fatal missing dependency / blocked search should fail the job visibly
-                            raise exc
-                        except Exception:
-                            raw_candidates = []
-                            did_yt_search_prev = True
-                    else:
-                        clean_title = clean_title_for_search(track.source_title)
-                        primary = extract_primary_artist(track.source_artist)
-                        query = f"{clean_title} {primary}".strip() if primary else clean_title
-                        try:
-                            raw_candidates = await spotify_client.search_spotify_tracks(
-                                query,
-                                limit=5,
-                                user_access_token=spotify_user_token,
-                            )
-                        except RuntimeError as exc:
-                            msg = str(exc)
-                            if any(code in msg for code in ("(401)", "(403)", "(429)", "credentials")):
-                                raise exc
-                            raw_candidates = []
-                        except Exception:
-                            raw_candidates = []
+                    if did_yt_search_prev:
+                        await asyncio.sleep(random.uniform(YT_SEARCH_DELAY_MIN, YT_SEARCH_DELAY_MAX))
+                    primary_artist = extract_primary_artist(track.source_artist)
+                    query = f"{clean_title_for_search(track.source_title)} {primary_artist}".strip()
+                    try:
+                        raw_candidates = await youtube_client.search_youtube_tracks(query)
+                        did_yt_search_prev = True
+                    except RuntimeError as exc:
+                        raise exc
+                    except Exception:
+                        raw_candidates = []
+                        did_yt_search_prev = True
 
                     all_artists = _parse_json_list(track.source_all_artists)
                     ranked = rank_candidates(
                         source_title=track.source_title,
-                        source_primary_artist=track.source_artist,
+                        source_primary_artist=primary_artist or track.source_artist,
                         source_all_artists=[str(a) for a in all_artists] if all_artists else None,
                         source_duration_sec=track.source_duration_sec,
                         candidates=raw_candidates,
-                        direction=job.direction,
                     )
                     top_candidates = [
                         {
@@ -440,12 +397,10 @@ async def run_conversion_job(job_id: str, session_id: Optional[str] = None) -> N
                             await _upsert_track_cache(
                                 db,
                                 cache_key=cache_key,
-                                direction=job.direction,
-                                matched_id=best["id"],
+                                youtube_video_id=best["id"],
+                                youtube_title=best["title"],
+                                youtube_channel=best["channel"],
                                 duration_sec=best.get("duration_sec") or track.source_duration_sec,
-                                matched_title=best["title"],
-                                matched_artist=track.source_artist,
-                                matched_channel=best["channel"],
                             )
                     else:
                         track.matched_id = None
@@ -474,9 +429,8 @@ async def run_conversion_job(job_id: str, session_id: Optional[str] = None) -> N
                 ).model_dump()
                 stream_broker.publish(job_id, event_payload)
 
-            # Finalize job and pre-build guest links if Spotify -> YouTube
             refreshed_tracks = list((await db.execute(all_tracks_stmt)).scalars().all())
-            links = compute_guest_result_links(job.direction, refreshed_tracks)
+            links = compute_guest_result_links(refreshed_tracks)
             if links:
                 job.result_links_json = json.dumps(links)
             job.status = "completed"
