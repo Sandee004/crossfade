@@ -24,6 +24,20 @@ class TrackCache(Base):
     )
 
 
+class ImageCache(Base):
+    """Caches SHA-256 hashed screenshot Vision extractions so identical uploads cost 0 extra calls."""
+
+    __tablename__ = "image_cache"
+
+    image_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    playlist_title: Mapped[str] = mapped_column(String, nullable=False)
+    tracks_json: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class ConversionJob(Base):
     """Tracks each Spotify-link or Screenshot-to-YouTube conversion run."""
 

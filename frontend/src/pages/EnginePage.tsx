@@ -7,8 +7,8 @@ const FAQS = [
     a: 'Public Spotify playlists expose structured track metadata on their embed pages. Crossfade parses that directly via httpx, bypassing Spotify’s Premium and 5-user Development Mode restrictions.',
   },
   {
-    q: 'How does the Wrapped / Screenshot extractor avoid junk text?',
-    a: 'Instead of naive OCR, Crossfade sends the screenshot to Gemini Vision (gemini-2.5-flash-lite) with a strict JSON schema prompt instructing it to ignore Top Artists columns, listening minutes, and UI labels—returning only Song + Artist pairs.',
+    q: 'How does the Wrapped / Screenshot extractor stay reliable and quota-safe?',
+    a: 'Screenshots are resized to max 1024px wide, hashed (SHA-256) in SQLite so duplicates cost 0 extra calls, rate-limited at 5/hour per IP, and routed through a free Vision AI chain (Gemini → OpenRouter → Groq / Cloudflare) with automatic browser OCR fallback.',
   },
   {
     q: 'What happens if a playlist has 150 unique tracks?',

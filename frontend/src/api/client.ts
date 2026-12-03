@@ -14,6 +14,15 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
+export class ApiHttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function parseErrorDetail(response: Response): Promise<string> {
   let detail = `Request failed (${response.status})`;
   try {
@@ -38,7 +47,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorDetail(response));
+    throw new ApiHttpError(response.status, await parseErrorDetail(response));
   }
   return (await response.json()) as T;
 }
@@ -74,7 +83,7 @@ export async function previewScreenshotImage(file: File): Promise<PreviewImageRe
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorDetail(response));
+    throw new ApiHttpError(response.status, await parseErrorDetail(response));
   }
   return (await response.json()) as PreviewImageResponse;
 }

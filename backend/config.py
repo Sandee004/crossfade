@@ -26,13 +26,28 @@ YT_SEARCH_DELAY_MIN = float(os.getenv("YT_SEARCH_DELAY_MIN", "0.5"))
 YT_SEARCH_DELAY_MAX = float(os.getenv("YT_SEARCH_DELAY_MAX", "1.2"))
 YT_SEARCH_CANDIDATES = int(os.getenv("YT_SEARCH_CANDIDATES", "5"))
 TOP_CANDIDATES_LIMIT = int(os.getenv("TOP_CANDIDATES_LIMIT", "3"))
+
 MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(5 * 1024 * 1024)))  # 5 MB
+IMAGE_MAX_WIDTH = int(os.getenv("IMAGE_MAX_WIDTH", "1024"))
+IMAGE_SCAN_RATE_LIMIT = os.getenv("IMAGE_SCAN_RATE_LIMIT", "5/hour")
 
 # ------------------------------
-# Gemini Vision (Screenshot / Wrapped Extraction)
+# Vision AI Chain (Primary -> Backup 1 -> Backup 2 -> Backup 3)
 # ------------------------------
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "AQ.Ab8RN6L7XcWZyvRFEMgdEkYPwpFuioyqK41H5yS3LtaUCxpl2w")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "")
+CLOUDFLARE_VISION_MODEL = os.getenv(
+    "CLOUDFLARE_VISION_MODEL", "@cf/meta/llama-3.2-11b-vision-instruct"
+)
 
 # ------------------------------
 # Google / YouTube Data API v3 OAuth 2.0

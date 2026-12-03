@@ -42,6 +42,8 @@ export interface PreviewResponse {
 export interface PreviewImageResponse {
   playlist_title: string;
   track_count: number;
+  provider?: string | null;
+  cached?: boolean;
   tracks: {
     title: string;
     artist: string;
@@ -146,4 +148,5 @@ export interface AuthStatusResponse {
     account_name?: string | null;
   };
   gemini_configured: boolean;
+  ai_providers?: string[];
 }

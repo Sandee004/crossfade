@@ -41,6 +41,8 @@ class PreviewResponse(BaseModel):
 class PreviewImageResponse(BaseModel):
     playlist_title: str
     track_count: int
+    provider: Optional[str] = None
+    cached: bool = False
     tracks: list[InputTrack] = Field(default_factory=list)
 
 
@@ -63,7 +65,7 @@ class ConvertResponse(BaseModel):
 
 class ExportLink(BaseModel):
     part: int
-    url: str  # primary URL (YouTube Music)
+    url: str  # primary URL (YouTube)
     youtube_url: str
     yt_music_url: str
     track_count: int
@@ -161,3 +163,4 @@ class AuthProviderStatus(BaseModel):
 class AuthStatusResponse(BaseModel):
     google: AuthProviderStatus
     gemini_configured: bool
+    ai_providers: list[str] = Field(default_factory=list)

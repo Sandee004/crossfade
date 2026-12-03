@@ -12,11 +12,13 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  ApiHttpError,
   exportConversionJob,
   getConversionJob,
   previewScreenshotImage,
@@ -26,6 +28,7 @@ import {
   subscribeConversionStream,
   swapTrackMatch,
 } from '../api/client';
+import { extractTracksWithBrowserOcr } from '../utils/ocrExtractor';
 import type {
   AuthStatusResponse,
   EditableTrack,
@@ -63,6 +66,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   const [urlInput, setUrlInput] = useState('');
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null);
+  const [scanMethod, setScanMethod] = useState<'ai' | 'ocr' | null>(null);
+  const [scanStatusLabel, setScanStatusLabel] = useState<string | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
   const [playlistName, setPlaylistName] = useState('Crossfade Playlist');
   const [sourceType, setSourceType] = useState<SourceType>(
@@ -325,6 +331,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     setSourceType('screenshot');
     const previewUrl = URL.createObjectURL(file);
     setUploadedPreviewUrl(previewUrl);
+    setScanMethod('ai');
+    setScanStatusLabel(null);
+    setOcrProgress(0);
     setStage('scanning');
     setInputLoading(true);
 
@@ -333,7 +342,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
       setPlaylistName(extracted.playlist_title || 'Wrapped / Recap Mix');
       setEditableTracks(
         extracted.tracks.map((t, idx) => ({
-          id: `img-${Date.now()}-${idx}`,
+          id: `ai-${Date.now()}-${idx}`,
           title: t.title,
           artist: t.artist,
           all_artists: t.all_artists,
@@ -341,10 +350,47 @@ export const StudioPage: React.FC<StudioPageProps> = ({
           duration_sec: t.duration_sec,
         }))
       );
+      const providerTag = (extracted.provider || 'ai').toUpperCase();
+      setScanStatusLabel(
+        extracted.cached
+          ? `Instant cache hit · ${providerTag}`
+          : `Extracted via ${providerTag} Vision AI`
+      );
       setStage('ready_review');
     } catch (err) {
-      setInputError(err instanceof Error ? err.message : 'Failed to extract tracks from screenshot.');
-      setStage('idle');
+      if (err instanceof ApiHttpError && (err.status === 400 || err.status === 413)) {
+        setInputError(err.message);
+        setStage('idle');
+        setInputLoading(false);
+        return;
+      }
+
+      // Vision AI chain unavailable or 5/hr rate-limited -> automatic free browser OCR fallback
+      setScanMethod('ocr');
+      const fallbackReason =
+        err instanceof ApiHttpError && err.status === 429
+          ? 'Hourly AI limit reached (5/hr) — scanned with browser OCR fallback'
+          : 'Vision AI unavailable — scanned with browser OCR fallback';
+
+      try {
+        const ocrResult = await extractTracksWithBrowserOcr(file, setOcrProgress);
+        setPlaylistName(ocrResult.playlistTitle);
+        setEditableTracks(ocrResult.tracks);
+        setScanStatusLabel(fallbackReason);
+        if (ocrResult.tracks.length === 0) {
+          setInputError(
+            `${fallbackReason}, but no clear song lines were found. Add tracks manually below.`
+          );
+          setStage('idle');
+        } else {
+          setStage('ready_review');
+        }
+      } catch (ocrErr) {
+        setInputError(
+          ocrErr instanceof Error ? ocrErr.message : 'Failed to extract tracks from screenshot.'
+        );
+        setStage('idle');
+      }
     } finally {
       setInputLoading(false);
     }
@@ -387,6 +433,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     setExportLinks([]);
     setConnectedPlaylistUrls(null);
     setUploadedPreviewUrl(null);
+    setScanMethod(null);
+    setScanStatusLabel(null);
+    setOcrProgress(0);
     setCoverUrl(null);
     setJobId(null);
   };
@@ -534,6 +583,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     setElapsedSeconds(0);
     setCurrentTrack(null);
     setUploadedPreviewUrl(null);
+    setScanMethod(null);
+    setScanStatusLabel(null);
+    setOcrProgress(0);
     setCoverUrl(null);
     setEditableTracks([]);
     setResolvedTracks([]);
@@ -759,7 +811,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                         <div className="absolute inset-0 bg-pitch/70 flex items-center justify-center">
                           <div className="absolute left-0 right-0 h-1 bg-volt shadow-[0_0_20px_#D4FF00] animate-scanline" />
                           <span className="font-mono text-xs uppercase font-bold text-volt bg-pitch px-3 py-1">
-                            GEMINI VISION SCANNING...
+                            {scanMethod === 'ocr'
+                              ? `OCR FALLBACK SCANNING${ocrProgress > 0 ? ` (${ocrProgress}%)` : ''}...`
+                              : 'VISION AI SCANNING...'}
                           </span>
                         </div>
                       )}
@@ -771,18 +825,19 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                         Drop Wrapped Screenshot or Press Cmd+V
                       </p>
                       <p className="font-mono text-[11px] text-zinc-500">
-                        PNG, JPG, WEBP (max 5 MB) · Spotify Wrapped, Apple Replay, IG Stories
+                        PNG, JPG, WEBP (max 5 MB) · Vision AI extraction (5/hr limit · OCR fallback)
                       </p>
                     </div>
                   )}
                 </div>
 
-                {authStatus && !authStatus.gemini_configured && (
-                  <p className="font-mono text-[11px] text-zinc-500 leading-relaxed border border-pitch/20 dark:border-hairline p-3 bg-newsprint/50 dark:bg-pitch">
-                    Set <code className="text-pitch dark:text-volt">GEMINI_API_KEY</code> in{' '}
-                    <code className="text-pitch dark:text-volt">backend/.env</code> to enable screenshot scanning, or
-                    add songs manually below.
-                  </p>
+                {scanStatusLabel && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 border border-pitch/20 dark:border-hairline bg-newsprint/50 dark:bg-pitch font-mono text-[11px] text-zinc-500">
+                    <span className="inline-flex items-center gap-1.5 text-pitch dark:text-volt">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      {scanStatusLabel}
+                    </span>
+                  </div>
                 )}
               </div>
             )}

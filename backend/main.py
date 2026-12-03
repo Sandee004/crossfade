@@ -16,8 +16,11 @@ from urllib.parse import urlencode, urlparse
 import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +37,7 @@ from config import (
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GOOGLE_REDIRECT_URI,
+    IMAGE_SCAN_RATE_LIMIT,
     MAX_IMAGE_BYTES,
     SESSION_COOKIE_NAME,
     SESSION_SECRET,
@@ -41,7 +45,7 @@ from config import (
 )
 import converter
 from database import AsyncSessionLocal, get_db, init_db_schema
-from models import ConversionJob, JobTrack, OAuthToken
+from models import ConversionJob, ImageCache, JobTrack, OAuthToken
 from schemas import (
     AuthProviderStatus,
     AuthStatusResponse,
@@ -154,6 +158,18 @@ def _job_to_detail(job: ConversionJob, tracks: list[JobTrack]) -> JobDetailRespo
     )
 
 
+def _get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_get_client_ip)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     build_frontend()
@@ -171,6 +187,17 @@ app = FastAPI(
     lifespan=lifespan,
     swagger_ui_parameters={"persistAuthorization": True},
 )
+app.state.limiter = limiter
+
+
+@app.exception_handler(RateLimitExceeded)
+async def _rate_limit_handler(_request: Request, _exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": f"Screenshot AI limit reached ({IMAGE_SCAN_RATE_LIMIT} per IP). Using local browser OCR instead."
+        },
+    )
 
 app.add_middleware(
     CORSMiddleware,
@@ -228,23 +255,48 @@ async def preview_spotify_playlist(payload: PreviewRequest):
 
 
 @app.post("/api/preview-image", response_model=PreviewImageResponse, tags=["conversion"])
-async def preview_recap_screenshot(file: UploadFile = File(...)):
-    """Extract {title, artist} pairs from a Wrapped, Replay, or Story screenshot via Gemini Vision."""
+@limiter.limit(IMAGE_SCAN_RATE_LIMIT)
+async def preview_recap_screenshot(
+    request: Request,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Extract {title, artist} pairs from a screenshot using:
+    1) Per-IP rate limit (5/hour via slowapi)
+    2) SHA-256 SQLite image cache
+    3) Pillow resize (<=1024px wide) + Vision AI chain (Gemini -> OpenRouter -> Groq -> Cloudflare)
+    """
     image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
     if len(image_bytes) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Screenshot exceeds the 5 MB size limit.")
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
+
+    image_hash = vision_client.compute_image_hash(image_bytes)
+    cached = await db.get(ImageCache, image_hash)
+    if cached is not None:
+        raw_tracks = converter._parse_json_list(cached.tracks_json)
+        cached_tracks = [
+            InputTrack(**t) for t in raw_tracks if isinstance(t, dict) and t.get("title")
+        ]
+        if cached_tracks:
+            return PreviewImageResponse(
+                playlist_title=cached.playlist_title,
+                track_count=len(cached_tracks),
+                provider=cached.provider,
+                cached=True,
+                tracks=cached_tracks,
+            )
 
     try:
-        extracted = await vision_client.extract_tracks_from_screenshot(
-            image_bytes=image_bytes,
-            content_type=file.content_type,
-        )
+        extracted = await vision_client.extract_tracks_from_screenshot(image_bytes=image_bytes)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except vision_client.AllVisionProvidersFailedError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except RuntimeError as exc:
-        msg = str(exc)
-        status_code = 503 if "GEMINI_API_KEY" in msg else 422
-        raise HTTPException(status_code=status_code, detail=msg) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     tracks = [
         InputTrack(
@@ -257,9 +309,24 @@ async def preview_recap_screenshot(file: UploadFile = File(...)):
         for t in extracted.get("tracks") or []
     ]
 
+    playlist_title = extracted.get("playlist_title") or "Wrapped / Recap Mix"
+    provider_used = extracted.get("provider") or "gemini"
+
+    db.add(
+        ImageCache(
+            image_hash=image_hash,
+            playlist_title=playlist_title,
+            tracks_json=json.dumps([t.model_dump() for t in tracks]),
+            provider=provider_used,
+        )
+    )
+    await db.commit()
+
     return PreviewImageResponse(
-        playlist_title=extracted.get("playlist_title") or "Wrapped / Recap Mix",
+        playlist_title=playlist_title,
         track_count=len(tracks),
+        provider=provider_used,
+        cached=False,
         tracks=tracks,
     )
 
@@ -627,6 +694,7 @@ async def auth_status(
             account_name=g_row.account_name if g_row else None,
         ),
         gemini_configured=bool(GEMINI_API_KEY),
+        ai_providers=vision_client.configured_vision_providers(),
     )
 
 

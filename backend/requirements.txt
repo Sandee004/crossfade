@@ -8,3 +8,5 @@ yt-dlp>=2024.10.0
 python-dotenv>=1.0.1
 python-multipart>=0.0.12
 pydantic>=2.9.0
+pillow>=10.4.0
+slowapi>=0.1.9
