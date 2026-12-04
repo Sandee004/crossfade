@@ -41,6 +41,16 @@ import type {
 type StudioStage = 'idle' | 'scanning' | 'ready_review' | 'converting' | 'done';
 
 const ACTIVE_JOB_STORAGE_KEY = 'crossfade_v2_active_job_id';
+const MAX_SCREENSHOT_FILES = 4;
+
+interface UploadedScreenshot {
+  id: string;
+  name: string;
+  previewUrl: string;
+  status: 'pending' | 'scanning' | 'done' | 'error';
+  method?: 'ai' | 'ocr';
+  label?: string;
+}
 
 interface StudioPageProps {
   initialMode: InputMode;
@@ -65,7 +75,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   // Input / manifest state
   const [urlInput, setUrlInput] = useState('');
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null);
+  const [uploadedScreenshots, setUploadedScreenshots] = useState<UploadedScreenshot[]>([]);
   const [scanMethod, setScanMethod] = useState<'ai' | 'ocr' | null>(null);
   const [scanStatusLabel, setScanStatusLabel] = useState<string | null>(null);
   const [ocrProgress, setOcrProgress] = useState<number>(0);
@@ -106,6 +116,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   const timerRef = useRef<number | null>(null);
   const streamCloseRef = useRef<(() => void) | null>(null);
   const isConnectedRef = useRef<boolean>(false);
+  const uploadedScreenshotsRef = useRef<UploadedScreenshot[]>([]);
+  uploadedScreenshotsRef.current = uploadedScreenshots;
+  const trackSourceMapRef = useRef<Record<string, string>>({});
+  const playlistNameRef = useRef(playlistName);
+  playlistNameRef.current = playlistName;
+  const editableTracksRef = useRef(editableTracks);
+  editableTracksRef.current = editableTracks;
 
   const isConnected = Boolean(authStatus?.google.connected);
   isConnectedRef.current = isConnected;
@@ -140,6 +157,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     return () => {
       stopTimer();
       closeStream();
+      uploadedScreenshotsRef.current.forEach((shot) => {
+        URL.revokeObjectURL(shot.previewUrl);
+      });
     };
   }, [stopTimer, closeStream]);
 
@@ -323,104 +343,230 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     }
   }, [selectedJobId, loadExistingJob, onClearSelectedJob]);
 
-  const handleImageUpload = useCallback(async (file: File) => {
-    setInputError(null);
+  const handleImagesUpload = useCallback(async (incomingFiles: File[]) => {
+    const imageFiles = incomingFiles.filter((file) => file.type.startsWith('image/'));
+    if (imageFiles.length === 0) {
+      if (incomingFiles.length > 0) {
+        setInputError('Please select PNG, JPG, or WEBP screenshot images.');
+      }
+      return;
+    }
+
+    const remainingSlots = MAX_SCREENSHOT_FILES - uploadedScreenshotsRef.current.length;
+    if (remainingSlots <= 0) {
+      setInputError(`Maximum ${MAX_SCREENSHOT_FILES} screenshots per playlist. Remove one to add another.`);
+      return;
+    }
+
+    const acceptedFiles = imageFiles.slice(0, remainingSlots);
+    const truncatedNotice =
+      imageFiles.length > remainingSlots
+        ? `Added ${remainingSlots} screenshot${remainingSlots === 1 ? '' : 's'} (max ${MAX_SCREENSHOT_FILES} per playlist).`
+        : null;
+
+    setInputError(truncatedNotice);
     setJobError(null);
     setExportError(null);
     setConnectedPlaylistUrls(null);
     setSourceType('screenshot');
-    const previewUrl = URL.createObjectURL(file);
-    setUploadedPreviewUrl(previewUrl);
+
+    const batchTs = Date.now();
+    const batch = acceptedFiles.map((file, idx) => {
+      const id = `shot-${batchTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        id,
+        file,
+        meta: {
+          id,
+          name: file.name || `Screenshot ${uploadedScreenshotsRef.current.length + idx + 1}`,
+          previewUrl: URL.createObjectURL(file),
+          status: 'pending' as const,
+        },
+      };
+    });
+
+    setUploadedScreenshots((prev) => [...prev, ...batch.map((b) => b.meta)]);
     setScanMethod('ai');
-    setScanStatusLabel(null);
     setOcrProgress(0);
     setStage('scanning');
     setInputLoading(true);
 
-    try {
-      const extracted = await previewScreenshotImage(file);
-      setPlaylistName(extracted.playlist_title || 'Wrapped / Recap Mix');
-      setEditableTracks(
-        extracted.tracks.map((t, idx) => ({
-          id: `ai-${Date.now()}-${idx}`,
+    const normalizeKey = (title: string, artist: string) =>
+      `${title.trim().toLowerCase()}::${artist.trim().toLowerCase()}`;
+
+    const seenKeys = new Set<string>(
+      editableTracksRef.current.map((t) => normalizeKey(t.title, t.artist))
+    );
+    let totalTracksAdded = 0;
+    let totalCount = editableTracksRef.current.length;
+    let rateLimitedHit = false;
+    let anyScanError: string | null = null;
+    const usedLabels = new Set<string>();
+
+    const updateShot = (shotId: string, patch: Partial<UploadedScreenshot>) => {
+      setUploadedScreenshots((prev) =>
+        prev.map((shot) => (shot.id === shotId ? { ...shot, ...patch } : shot))
+      );
+    };
+
+    const appendUniqueTracks = (
+      shotId: string,
+      prefix: string,
+      incomingTracks: {
+        title: string;
+        artist: string;
+        all_artists?: string[];
+        duration?: string;
+        duration_sec?: number | null;
+      }[]
+    ) => {
+      const unique: EditableTrack[] = [];
+      incomingTracks.forEach((t, idx) => {
+        const key = normalizeKey(t.title, t.artist);
+        if (!t.title.trim() || seenKeys.has(key)) return;
+        seenKeys.add(key);
+        const trackId = `${prefix}-${shotId}-${idx}`;
+        trackSourceMapRef.current[trackId] = shotId;
+        unique.push({
+          id: trackId,
           title: t.title,
           artist: t.artist,
           all_artists: t.all_artists,
           duration: t.duration,
           duration_sec: t.duration_sec,
-        }))
-      );
-      const providerTag = (extracted.provider || 'ai').toUpperCase();
-      setScanStatusLabel(
-        extracted.cached
-          ? `Instant cache hit · ${providerTag}`
-          : `Extracted via ${providerTag} Vision AI`
-      );
-      setStage('ready_review');
-    } catch (err) {
-      if (err instanceof ApiHttpError && (err.status === 400 || err.status === 413)) {
-        setInputError(err.message);
-        setStage('idle');
-        setInputLoading(false);
-        return;
+        });
+      });
+
+      if (unique.length > 0) {
+        totalTracksAdded += unique.length;
+        totalCount += unique.length;
+        setEditableTracks((prev) => [...prev, ...unique]);
+      }
+      return unique.length;
+    };
+
+    try {
+      for (let i = 0; i < batch.length; i += 1) {
+        const entry = batch[i];
+        updateShot(entry.id, { status: 'scanning', method: 'ai' });
+        setScanMethod('ai');
+        setOcrProgress(0);
+        setScanStatusLabel(`Scanning screenshot ${i + 1} of ${batch.length}...`);
+
+        try {
+          const extracted = await previewScreenshotImage(entry.file);
+          if (
+            extracted.playlist_title &&
+            (playlistNameRef.current === 'Crossfade Playlist' ||
+              playlistNameRef.current === 'Wrapped / Recap Mix')
+          ) {
+            playlistNameRef.current = extracted.playlist_title;
+            setPlaylistName(extracted.playlist_title);
+          }
+
+          appendUniqueTracks(entry.id, 'ai', extracted.tracks);
+          const providerTag = (extracted.provider || 'ai').toUpperCase();
+          const shotLabel = extracted.cached ? `Cache · ${providerTag}` : providerTag;
+          usedLabels.add(shotLabel);
+          updateShot(entry.id, { status: 'done', method: 'ai', label: shotLabel });
+        } catch (err) {
+          if (err instanceof ApiHttpError && (err.status === 400 || err.status === 413)) {
+            anyScanError = err.message;
+            updateShot(entry.id, { status: 'error', label: 'Invalid' });
+            continue;
+          }
+
+          if (err instanceof ApiHttpError && err.status === 429) {
+            rateLimitedHit = true;
+          }
+
+          setScanMethod('ocr');
+          updateShot(entry.id, { status: 'scanning', method: 'ocr' });
+          try {
+            const ocrResult = await extractTracksWithBrowserOcr(entry.file, setOcrProgress);
+            if (
+              ocrResult.playlistTitle &&
+              (playlistNameRef.current === 'Crossfade Playlist' ||
+                playlistNameRef.current === 'Wrapped / Recap Mix')
+            ) {
+              playlistNameRef.current = ocrResult.playlistTitle;
+              setPlaylistName(ocrResult.playlistTitle);
+            }
+
+            appendUniqueTracks(entry.id, 'ocr', ocrResult.tracks);
+            const ocrTag = err instanceof ApiHttpError && err.status === 429 ? 'OCR (5/hr cap)' : 'OCR';
+            usedLabels.add(ocrTag);
+            updateShot(entry.id, { status: 'done', method: 'ocr', label: ocrTag });
+          } catch (ocrErr) {
+            anyScanError =
+              ocrErr instanceof Error ? ocrErr.message : 'Failed to extract tracks from screenshot.';
+            updateShot(entry.id, { status: 'error', label: 'Failed' });
+          }
+        }
       }
 
-      // Vision AI chain unavailable or 5/hr rate-limited -> automatic free browser OCR fallback
-      setScanMethod('ocr');
-      const fallbackReason =
-        err instanceof ApiHttpError && err.status === 429
-          ? 'Hourly AI limit reached (5/hr) — scanned with browser OCR fallback'
-          : 'Vision AI unavailable — scanned with browser OCR fallback';
+      if (anyScanError && totalTracksAdded === 0) {
+        setInputError(anyScanError);
+      } else if (truncatedNotice) {
+        setInputError(truncatedNotice);
+      }
 
-      try {
-        const ocrResult = await extractTracksWithBrowserOcr(file, setOcrProgress);
-        setPlaylistName(ocrResult.playlistTitle);
-        setEditableTracks(ocrResult.tracks);
-        setScanStatusLabel(fallbackReason);
-        if (ocrResult.tracks.length === 0) {
-          setInputError(
-            `${fallbackReason}, but no clear song lines were found. Add tracks manually below.`
-          );
-          setStage('idle');
-        } else {
-          setStage('ready_review');
-        }
-      } catch (ocrErr) {
-        setInputError(
-          ocrErr instanceof Error ? ocrErr.message : 'Failed to extract tracks from screenshot.'
+      if (rateLimitedHit) {
+        setScanStatusLabel('Hourly AI limit reached (5/hr) — used browser OCR fallback');
+      } else if (usedLabels.size > 0) {
+        const providerSummary = Array.from(usedLabels).join(' + ');
+        setScanStatusLabel(
+          `Extracted via ${providerSummary} · ${totalCount} ${totalCount === 1 ? 'track' : 'tracks'} total`
         );
+      } else {
+        setScanStatusLabel(null);
+      }
+
+      if (totalCount === 0) {
+        if (!anyScanError && !truncatedNotice) {
+          setInputError('No clear song lines were found. Add tracks manually or try clearer screenshots.');
+        }
         setStage('idle');
+      } else {
+        setStage('ready_review');
       }
     } finally {
       setInputLoading(false);
     }
   }, []);
 
-  // Support Cmd+V / Ctrl+V image paste directly in screenshot mode
+  // Support Cmd+V / Ctrl+V image paste directly in screenshot mode (up to 4 images)
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
       if (inputMode !== 'screenshot' || stage === 'converting' || stage === 'scanning') return;
       const items = e.clipboardData?.items;
       if (!items) return;
+      const pastedFiles: File[] = [];
       for (const item of Array.from(items)) {
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
           if (file) {
-            handleImageUpload(file);
+            pastedFiles.push(file);
           }
-          break;
         }
+      }
+      if (pastedFiles.length > 0) {
+        handleImagesUpload(pastedFiles);
       }
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [inputMode, stage, handleImageUpload]);
+  }, [inputMode, stage, handleImagesUpload]);
 
   const switchMode = (mode: InputMode) => {
     if (stage === 'converting' || stage === 'scanning') return;
     stopTimer();
     closeStream();
     window.sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    uploadedScreenshotsRef.current.forEach((shot) => {
+      URL.revokeObjectURL(shot.previewUrl);
+    });
+    trackSourceMapRef.current = {};
     setInputMode(mode);
     setSourceType(mode === 'link' ? 'spotify_link' : 'screenshot');
     setStage('idle');
@@ -432,7 +578,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     setResolvedTracks([]);
     setExportLinks([]);
     setConnectedPlaylistUrls(null);
-    setUploadedPreviewUrl(null);
+    setUploadedScreenshots([]);
     setScanMethod(null);
     setScanStatusLabel(null);
     setOcrProgress(0);
@@ -440,10 +586,51 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     setJobId(null);
   };
 
+  const handleRemoveScreenshot = (shotId: string) => {
+    if (stage === 'scanning' || stage === 'converting') return;
+    const target = uploadedScreenshotsRef.current.find((shot) => shot.id === shotId);
+    if (target) {
+      URL.revokeObjectURL(target.previewUrl);
+    }
+
+    const nextShots = uploadedScreenshotsRef.current.filter((shot) => shot.id !== shotId);
+    setUploadedScreenshots(nextShots);
+
+    const nextTracks = editableTracksRef.current.filter(
+      (track) => trackSourceMapRef.current[track.id] !== shotId
+    );
+    Object.keys(trackSourceMapRef.current).forEach((trackId) => {
+      if (trackSourceMapRef.current[trackId] === shotId) {
+        delete trackSourceMapRef.current[trackId];
+      }
+    });
+    setEditableTracks(nextTracks);
+
+    if (nextShots.length === 0 && nextTracks.length === 0) {
+      setStage('idle');
+      setScanStatusLabel(null);
+      setInputError(null);
+    }
+  };
+
+  const handleClearScreenshots = () => {
+    if (stage === 'scanning' || stage === 'converting') return;
+    uploadedScreenshotsRef.current.forEach((shot) => {
+      URL.revokeObjectURL(shot.previewUrl);
+    });
+    trackSourceMapRef.current = {};
+    setUploadedScreenshots([]);
+    setEditableTracks([]);
+    setScanMethod(null);
+    setScanStatusLabel(null);
+    setInputError(null);
+    setStage('idle');
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    handleImageUpload(file);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    handleImagesUpload(files);
     e.target.value = '';
   };
 
@@ -451,11 +638,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     e.preventDefault();
     setIsDragging(false);
     if (stage === 'scanning' || stage === 'converting') return;
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      handleImageUpload(file);
-    } else if (file) {
-      setInputError('Please drop a PNG, JPG, or WEBP screenshot image.');
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length > 0) {
+      handleImagesUpload(files);
     }
   };
 
@@ -576,13 +761,17 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     stopTimer();
     closeStream();
     window.sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    uploadedScreenshotsRef.current.forEach((shot) => {
+      URL.revokeObjectURL(shot.previewUrl);
+    });
+    trackSourceMapRef.current = {};
     setStage('idle');
     setJobId(null);
     setMatchedCount(0);
     setTotalTracks(0);
     setElapsedSeconds(0);
     setCurrentTrack(null);
-    setUploadedPreviewUrl(null);
+    setUploadedScreenshots([]);
     setScanMethod(null);
     setScanStatusLabel(null);
     setOcrProgress(0);
@@ -721,11 +910,11 @@ export const StudioPage: React.FC<StudioPageProps> = ({
       </div>
 
       {/* Split-Pane Studio Layout */}
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
+      <div className="grid lg:grid-cols-12 gap-6 items-start min-w-0">
         {/* LEFT RAIL: INPUT & EDITABLE MANIFEST */}
-        <div className="lg:col-span-5 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
+        <div className="lg:col-span-5 min-w-0 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
           <div className="px-5 py-3.5 border-b-[1.5px] border-pitch dark:border-hairline flex items-center justify-between font-mono text-[11px] uppercase tracking-widest text-zinc-500">
-            <span>{inputMode === 'link' ? 'DECK A // EMBED PARSER' : 'DECK B // GEMINI VISION'}</span>
+            <span>{inputMode === 'link' ? 'DECK A // EMBED PARSER' : 'DECK B // VISION AI · MAX 4'}</span>
             <span className="text-signal dark:text-volt">YOUTUBE OUT</span>
           </div>
 
@@ -781,51 +970,127 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   accept="image/png,image/jpeg,image/webp"
                   onChange={handleFileChange}
                   className="hidden"
                 />
 
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                  <span>
+                    {uploadedScreenshots.length} / {MAX_SCREENSHOT_FILES} SCREENSHOTS
+                  </span>
+                  {uploadedScreenshots.length > 0 && stage !== 'scanning' && stage !== 'converting' && (
+                    <button
+                      type="button"
+                      onClick={handleClearScreenshots}
+                      className="text-signal dark:text-volt hover:underline"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+
                 <div
-                  onClick={() => stage !== 'scanning' && stage !== 'converting' && fileInputRef.current?.click()}
+                  onClick={() => {
+                    if (
+                      stage !== 'scanning' &&
+                      stage !== 'converting' &&
+                      uploadedScreenshots.length < MAX_SCREENSHOT_FILES
+                    ) {
+                      fileInputRef.current?.click();
+                    }
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragging(true);
                   }}
                   onDragLeave={() => setIsDragging(false)}
                   onDrop={handleDrop}
-                  className={`relative cursor-pointer border-2 border-dashed p-6 text-center transition-colors overflow-hidden ${
+                  className={`relative border-2 border-dashed p-4 sm:p-5 text-center transition-colors overflow-hidden ${
+                    uploadedScreenshots.length < MAX_SCREENSHOT_FILES &&
+                    stage !== 'scanning' &&
+                    stage !== 'converting'
+                      ? 'cursor-pointer'
+                      : ''
+                  } ${
                     isDragging
                       ? 'border-signal dark:border-volt bg-signal/5 dark:bg-volt/5'
                       : 'border-pitch/50 dark:border-zinc-700 hover:border-signal dark:hover:border-volt bg-newsprint/60 dark:bg-pitch'
                   }`}
                 >
-                  {uploadedPreviewUrl ? (
-                    <div className="relative">
-                      <img
-                        src={uploadedPreviewUrl}
-                        alt="Uploaded music recap screenshot"
-                        className="w-full h-44 object-cover border border-pitch/20 dark:border-hairline"
-                      />
-                      {stage === 'scanning' && (
-                        <div className="absolute inset-0 bg-pitch/70 flex items-center justify-center">
-                          <div className="absolute left-0 right-0 h-1 bg-volt shadow-[0_0_20px_#D4FF00] animate-scanline" />
-                          <span className="font-mono text-xs uppercase font-bold text-volt bg-pitch px-3 py-1">
-                            {scanMethod === 'ocr'
-                              ? `OCR FALLBACK SCANNING${ocrProgress > 0 ? ` (${ocrProgress}%)` : ''}...`
-                              : 'VISION AI SCANNING...'}
-                          </span>
-                        </div>
-                      )}
+                  {uploadedScreenshots.length > 0 ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {uploadedScreenshots.map((shot) => (
+                          <div
+                            key={shot.id}
+                            onClick={(e) => e.stopPropagation()}
+                            className="relative group border border-pitch/25 dark:border-hairline bg-white dark:bg-slatecard overflow-hidden"
+                          >
+                            <img
+                              src={shot.previewUrl}
+                              alt={shot.name}
+                              className="w-full h-28 object-cover"
+                            />
+                            {shot.status === 'scanning' && (
+                              <div className="absolute inset-0 bg-pitch/75 flex items-center justify-center px-2">
+                                <div className="absolute left-0 right-0 h-1 bg-volt shadow-[0_0_20px_#D4FF00] animate-scanline" />
+                                <span className="font-mono text-[10px] uppercase font-bold text-volt bg-pitch px-2 py-0.5">
+                                  {shot.method === 'ocr' || scanMethod === 'ocr'
+                                    ? `OCR${ocrProgress > 0 ? ` ${ocrProgress}%` : '...'}`
+                                    : 'VISION AI...'}
+                                </span>
+                              </div>
+                            )}
+                            {shot.status !== 'scanning' && shot.label && (
+                              <span
+                                className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 font-mono text-[9px] uppercase font-bold ${
+                                  shot.status === 'error'
+                                    ? 'bg-signal text-white'
+                                    : 'bg-pitch/90 text-volt'
+                                }`}
+                              >
+                                {shot.label}
+                              </span>
+                            )}
+                            {stage !== 'scanning' && stage !== 'converting' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveScreenshot(shot.id);
+                                }}
+                                aria-label={`Remove ${shot.name}`}
+                                className="absolute top-1.5 right-1.5 p-1 bg-pitch/85 text-white hover:bg-signal transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {uploadedScreenshots.length < MAX_SCREENSHOT_FILES &&
+                        stage !== 'scanning' &&
+                        stage !== 'converting' && (
+                          <div className="pt-2 border-t border-dashed border-pitch/25 dark:border-zinc-700 flex items-center justify-center gap-2 font-mono text-[11px] uppercase text-signal dark:text-volt">
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>
+                              Add more screenshots ({MAX_SCREENSHOT_FILES - uploadedScreenshots.length}{' '}
+                              left) or paste Cmd+V
+                            </span>
+                          </div>
+                        )}
                     </div>
                   ) : (
                     <div className="py-5 space-y-2.5">
                       <Upload className="w-7 h-7 mx-auto text-signal dark:text-volt" />
                       <p className="font-display font-bold text-base uppercase">
-                        Drop Wrapped Screenshot or Press Cmd+V
+                        Drop up to 4 Screenshots or Press Cmd+V
                       </p>
                       <p className="font-mono text-[11px] text-zinc-500">
-                        PNG, JPG, WEBP (max 5 MB) · Vision AI extraction (5/hr limit · OCR fallback)
+                        PNG, JPG, WEBP (max 5 MB each) · Up to 4 images per playlist · Vision AI (5/hr limit) + OCR fallback
                       </p>
                     </div>
                   )}
@@ -998,7 +1263,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         </div>
 
         {/* RIGHT STAGE: LIVE MONITOR / RING / RESULTS */}
-        <div className="lg:col-span-7 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard min-h-[540px] flex flex-col">
+        <div className="lg:col-span-7 min-w-0 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard min-h-[540px] flex flex-col">
           <div className="px-5 py-3.5 border-b-[1.5px] border-pitch dark:border-hairline flex items-center justify-between font-mono text-[11px] uppercase tracking-widest">
             <div className="flex items-center gap-2">
               <span

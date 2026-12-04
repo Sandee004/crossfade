@@ -38,13 +38,13 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b-[1.5px] border-pitch dark:border-hairline bg-newsprint/95 dark:bg-pitch/95 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-50 w-full border-b-[1.5px] border-pitch dark:border-hairline bg-newsprint/95 dark:bg-pitch/95 backdrop-blur-md">
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand Mark */}
         <button
           type="button"
           onClick={() => handleNav('home')}
-          className="flex items-center gap-3 group text-left"
+          className="flex items-center gap-3 group text-left min-w-0"
         >
           <span className="w-8 h-8 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-display font-extrabold text-sm flex items-center justify-center tracking-tighter">
             CF

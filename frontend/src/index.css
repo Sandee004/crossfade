@@ -2,6 +2,12 @@
 @config "../tailwind.config.js";
 @custom-variant dark (&:where(.dark, .dark *));
 
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 @layer utilities {
   .tabular-nums {
     font-variant-numeric: tabular-nums;

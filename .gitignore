@@ -20,3 +20,5 @@ dist/
 backend/test_backend.py
 building.pdf
 new-mvp.pdf
+.vercel
+.env*

@@ -9,10 +9,10 @@ interface HomePageProps {
 
 export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }) => {
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col w-full min-w-0 overflow-x-hidden">
       {/* Editorial Marquee Strip */}
-      <div className="border-b-[1.5px] border-pitch dark:border-hairline bg-pitch text-volt dark:bg-volt dark:text-pitch overflow-hidden py-2.5">
-        <div className="flex whitespace-nowrap animate-marquee font-mono text-xs font-semibold uppercase tracking-widest">
+      <div className="w-full max-w-full border-b-[1.5px] border-pitch dark:border-hairline bg-pitch text-volt dark:bg-volt dark:text-pitch overflow-hidden py-2.5">
+        <div className="flex w-max whitespace-nowrap animate-marquee font-mono text-xs font-semibold uppercase tracking-widest">
           {Array.from({ length: 8 }).map((_, idx) => (
             <span key={idx} className="mx-6">
               SPOTIFY LINK → YOUTUBE ★ WRAPPED SCREENSHOT → YOUTUBE ★ ZERO PREMIUM REQUIRED ★ GUEST INSTANT-PLAY ★
@@ -22,16 +22,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
       </div>
 
       {/* Asymmetric Swiss Poster Hero */}
-      <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-12 sm:py-20">
-        <div className="grid lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-8 flex flex-col justify-between space-y-8">
-            <div className="space-y-5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 border-[1.5px] border-pitch dark:border-volt/50 bg-white dark:bg-slatecard font-mono text-[11px] uppercase tracking-widest">
-                <Sparkles className="w-3.5 h-3.5 text-signal dark:text-volt" />
+      <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-20">
+        <div className="grid lg:grid-cols-12 gap-8 items-stretch min-w-0">
+          <div className="lg:col-span-8 min-w-0 flex flex-col justify-between space-y-8">
+            <div className="space-y-5 min-w-0">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-2 px-3 py-1 border-[1.5px] border-pitch dark:border-volt/50 bg-white dark:bg-slatecard font-mono text-[11px] uppercase tracking-widest">
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-signal dark:text-volt" />
                 <span>WRAPPED SEASON READY // NO SPOTIFY API KEYS</span>
               </div>
 
-              <h1 className="font-display font-extrabold text-5xl sm:text-7xl xl:text-[82px] leading-[0.94] tracking-tight uppercase">
+              <h1 className="font-display font-bold text-4xl sm:text-6xl xl:text-[74px] leading-[0.98] tracking-tight uppercase break-words">
                 Any Link.
                 <br />
                 Any Wrapped.
@@ -81,7 +81,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 </div>
                 <h2 className="font-display font-bold text-2xl uppercase">Wrapped Screenshot</h2>
                 <p className="text-xs opacity-80 mt-1.5">
-                  Upload or Cmd+V paste any recap card. Gemini Vision extracts tracks into an editable list.
+                  Upload or Cmd+V paste up to 4 recap cards. Vision AI combines tracks into one editable list.
                 </p>
                 <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-xs uppercase font-bold">
                   Scan a Screenshot <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
@@ -91,7 +91,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
           </div>
 
           {/* Right Poster Visual Column */}
-          <div className="lg:col-span-4 flex flex-col border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard overflow-hidden">
+          <div className="lg:col-span-4 min-w-0 flex flex-col border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard overflow-hidden">
             <div className="relative flex-1 min-h-[300px]">
               <img
                 src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=900&q=80"
@@ -120,10 +120,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
       </section>
 
       {/* Editorial Feature Grid */}
-      <section className="border-t-[1.5px] border-pitch dark:border-hairline bg-white/70 dark:bg-slatecard/60">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
+      <section className="w-full border-t-[1.5px] border-pitch dark:border-hairline bg-white/70 dark:bg-slatecard/60">
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-16">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-            <div>
+            <div className="min-w-0">
               <span className="font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
                 SYSTEM ARCHITECTURE
               </span>
@@ -141,7 +141,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
           </div>
 
           <div className="grid md:grid-cols-3 border-[1.5px] border-pitch dark:border-hairline divide-y md:divide-y-0 md:divide-x-[1.5px] divide-pitch dark:divide-hairline bg-newsprint dark:bg-pitch">
-            <div className="p-7 space-y-3">
+            <div className="p-7 space-y-3 min-w-0">
               <Camera className="w-6 h-6 text-signal dark:text-volt" />
               <p className="font-mono text-xs uppercase text-zinc-500">01 // MULTIMODAL VISION</p>
               <h3 className="font-display font-bold text-xl uppercase">Reads Wrapped Chaos</h3>
@@ -151,7 +151,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
               </p>
             </div>
 
-            <div className="p-7 space-y-3">
+            <div className="p-7 space-y-3 min-w-0">
               <Disc3 className="w-6 h-6 text-signal dark:text-volt" />
               <p className="font-mono text-xs uppercase text-zinc-500">02 // DETERMINISTIC SCORING</p>
               <h3 className="font-display font-bold text-xl uppercase">Studio Versions First</h3>
@@ -161,7 +161,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
               </p>
             </div>
 
-            <div className="p-7 space-y-3">
+            <div className="p-7 space-y-3 min-w-0">
               <Zap className="w-6 h-6 text-signal dark:text-volt" />
               <p className="font-mono text-xs uppercase text-zinc-500">03 // ZERO QUOTA WALLS</p>
               <h3 className="font-display font-bold text-xl uppercase">SQLite Cache + Chunking</h3>
@@ -177,19 +177,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
       {/* Editorial Visual Split Banner */}
       <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-16">
         <div className="grid md:grid-cols-12 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard overflow-hidden">
-          <div className="md:col-span-5 min-h-[240px]">
+          <div className="md:col-span-5 min-w-0 min-h-[240px]">
             <img
               src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=900&q=80"
               alt="Concert crowd under warm lights"
               className="w-full h-full object-cover"
             />
           </div>
-          <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-between gap-6">
-            <div className="space-y-3">
+          <div className="md:col-span-7 min-w-0 p-6 sm:p-10 flex flex-col justify-between gap-6">
+            <div className="space-y-3 min-w-0">
               <span className="font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
                 MULTI-PLATFORM BY DEFAULT
               </span>
-              <h2 className="font-display font-bold text-3xl uppercase leading-tight">
+              <h2 className="font-display font-bold text-2xl sm:text-3xl uppercase leading-tight">
                 Spotify Wrapped, Apple Replay, Audiomack, Boomplay—if you can screenshot it, Crossfade plays it.
               </h2>
             </div>

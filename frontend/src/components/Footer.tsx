@@ -9,9 +9,9 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) => {
   return (
-    <footer className="border-t-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid md:grid-cols-12 gap-10">
-        <div className="md:col-span-5 space-y-3">
+    <footer className="w-full border-t-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-12 grid md:grid-cols-12 gap-10">
+        <div className="md:col-span-5 min-w-0 space-y-3">
           <div className="flex items-center gap-2.5">
             <span className="w-6 h-6 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-display font-extrabold text-xs flex items-center justify-center">
               CF
@@ -24,7 +24,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
           </p>
         </div>
 
-        <div className="md:col-span-3 space-y-2.5 font-mono text-xs uppercase tracking-wider">
+        <div className="md:col-span-3 min-w-0 space-y-2.5 font-mono text-xs uppercase tracking-wider">
           <p className="text-zinc-500 dark:text-zinc-500 mb-2">Index</p>
           <button
             type="button"
@@ -56,7 +56,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
           </button>
         </div>
 
-        <div className="md:col-span-4 space-y-3">
+        <div className="md:col-span-4 min-w-0 space-y-3">
           <p className="font-mono text-xs uppercase tracking-wider text-zinc-500">
             Quick Entry
           </p>
@@ -82,7 +82,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
         </div>
       </div>
 
-      <div className="border-t border-pitch/20 dark:border-hairline px-4 sm:px-6 py-4 max-w-7xl mx-auto flex flex-col sm:flex-row justify-between gap-2 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+      <div className="border-t border-pitch/20 dark:border-hairline px-4 sm:px-6 py-4 max-w-7xl w-full mx-auto flex flex-col sm:flex-row justify-between gap-2 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
         <span>© {new Date().getFullYear()} CROSSFADE // YT-ENGINE V2</span>
         <span>SPOTIFY EMBED + GEMINI VISION → YOUTUBE &amp; YT MUSIC</span>
       </div>

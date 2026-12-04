@@ -95,7 +95,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`min-h-screen flex flex-col transition-colors duration-200 ${
+      className={`min-h-screen w-full overflow-x-hidden flex flex-col transition-colors duration-200 ${
         darkMode
           ? 'bg-pitch text-chalk swiss-grid-dark'
           : 'bg-newsprint text-pitch swiss-grid-light'
@@ -111,7 +111,7 @@ export const App: React.FC = () => {
         archiveCount={archiveJobs.length}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 w-full min-w-0">
         {currentPage === 'home' && (
           <HomePage onLaunchStudio={handleLaunchStudio} onNavigate={setCurrentPage} />
         )}
