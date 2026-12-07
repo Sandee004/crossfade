@@ -19,8 +19,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
             <span className="font-display font-extrabold tracking-tight">CROSSFADE</span>
           </div>
           <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-sm leading-relaxed">
-            Zero-API-key Spotify embed parsing and Gemini Vision Wrapped screenshot extraction—built to ship clean
-            YouTube &amp; YouTube Music playlists without forced signup walls.
+            Turn public Spotify playlist links and Wrapped screenshots straight into YouTube Music playlists—built to
+            share and discover new music without forced signup walls.
           </p>
         </div>
 
@@ -52,7 +52,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
             onClick={() => onNavigate('engine')}
             className="block hover:text-signal dark:hover:text-volt transition-colors"
           >
-            04 // Matching Engine
+            04 // How It Works
           </button>
         </div>
 
@@ -61,7 +61,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
             Quick Entry
           </p>
           <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-            Guest links chunk automatically at 50 tracks for instant playback on YouTube &amp; YouTube Music.
+            Guest links open straight in YouTube Music (50 songs per part), or connect Google to save full playlists to
+            your library.
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
             <button
@@ -83,8 +84,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onLaunchStudio }) =>
       </div>
 
       <div className="border-t border-pitch/20 dark:border-hairline px-4 sm:px-6 py-4 max-w-7xl w-full mx-auto flex flex-col sm:flex-row justify-between gap-2 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
-        <span>© {new Date().getFullYear()} CROSSFADE // YT-ENGINE V2</span>
-        <span>SPOTIFY EMBED + GEMINI VISION → YOUTUBE &amp; YT MUSIC</span>
+        <span>© {new Date().getFullYear()} CROSSFADE</span>
+        <span>SPOTIFY LINKS &amp; SCREENSHOTS → YOUTUBE MUSIC</span>
       </div>
     </footer>
   );

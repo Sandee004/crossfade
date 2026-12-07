@@ -28,7 +28,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
             <div className="space-y-5 min-w-0">
               <div className="inline-flex max-w-full flex-wrap items-center gap-2 px-3 py-1 border-[1.5px] border-pitch dark:border-volt/50 bg-white dark:bg-slatecard font-mono text-[11px] uppercase tracking-widest">
                 <Sparkles className="w-3.5 h-3.5 shrink-0 text-signal dark:text-volt" />
-                <span>WRAPPED SEASON READY // NO SPOTIFY API KEYS</span>
+                <span>WRAPPED SEASON READY // NO SPOTIFY LOGIN NEEDED</span>
               </div>
 
               <h1 className="font-display font-bold text-4xl sm:text-6xl xl:text-[74px] leading-[0.98] tracking-tight uppercase break-words">
@@ -36,13 +36,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 <br />
                 Any Wrapped.
                 <br />
-                <span className="text-signal dark:text-volt">Straight to YouTube.</span>
+                <span className="text-signal dark:text-volt">Straight to YouTube Music.</span>
               </h1>
 
               <p className="text-base sm:text-lg text-zinc-700 dark:text-zinc-300 max-w-2xl leading-relaxed">
-                Paste a public Spotify playlist link—or drop a screenshot of someone&apos;s Spotify Wrapped, Apple Music
-                Replay, or IG Story tracklist. Crossfade reads every song, scores studio matches, and builds your
-                YouTube &amp; YouTube Music playlist live.
+                Paste a public Spotify playlist link—or drop screenshots of someone&apos;s Spotify Wrapped, Apple Music
+                Replay, or IG Story tracklist. Crossfade reads every song, picks the cleanest studio match, and builds
+                your YouTube Music playlist live.
               </p>
             </div>
 
@@ -61,7 +61,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 </div>
                 <h2 className="font-display font-bold text-2xl uppercase">Spotify Link</h2>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400 group-hover:text-zinc-300 mt-1.5">
-                  Reads public playlists directly via embed parsing. Zero Premium account required.
+                  Reads public playlists straight from the link. No Spotify Premium or login required.
                 </p>
                 <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-xs uppercase font-semibold text-signal dark:text-volt">
                   Open Link Mode <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
@@ -81,10 +81,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 </div>
                 <h2 className="font-display font-bold text-2xl uppercase">Wrapped Screenshot</h2>
                 <p className="text-xs opacity-80 mt-1.5">
-                  Upload or Cmd+V paste up to 4 recap cards. Vision AI combines tracks into one editable list.
+                  Upload or paste up to 4 recap screenshots. Crossfade pulls every song into one editable list.
                 </p>
                 <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-xs uppercase font-bold">
-                  Scan a Screenshot <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
+                  Scan Screenshots <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                 </span>
               </button>
             </div>
@@ -99,10 +99,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 className="w-full h-full object-cover grayscale contrast-125"
               />
               <div className="absolute top-3 left-3 px-2.5 py-1 bg-pitch text-volt font-mono text-[10px] uppercase tracking-widest">
-                LIVE TELEMETRY // SSE
+                LIVE TRACK MATCHING
               </div>
               <div className="absolute bottom-3 right-3 px-3 py-2 bg-newsprint/95 dark:bg-pitch/95 border border-pitch dark:border-volt font-mono text-xs">
-                <span className="text-signal dark:text-volt font-bold">≥ 75%</span> AUTO-MATCH GATE
+                <span className="text-signal dark:text-volt font-bold">≥ 75%</span> SMART STUDIO MATCH
               </div>
             </div>
             <div className="p-5 border-t-[1.5px] border-pitch dark:border-hairline space-y-2">
@@ -111,8 +111,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
                 <span>0 FRICTION</span>
               </div>
               <p className="text-sm font-medium leading-snug">
-                Instant guest <code className="font-mono text-xs text-signal dark:text-volt">watch_videos</code> links
-                for YouTube &amp; YT Music, or direct library save via Google OAuth.
+                Instant guest links ready for YouTube Music, or connect Google to save playlists straight into your
+                library.
               </p>
             </div>
           </div>
@@ -125,10 +125,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div className="min-w-0">
               <span className="font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
-                SYSTEM ARCHITECTURE
+                HOW IT WORKS
               </span>
               <h2 className="font-display font-bold text-3xl sm:text-4xl uppercase mt-1">
-                Built around real constraints.
+                Built for real music sharing.
               </h2>
             </div>
             <button
@@ -136,38 +136,38 @@ export const HomePage: React.FC<HomePageProps> = ({ onLaunchStudio, onNavigate }
               onClick={() => onNavigate('engine')}
               className="font-mono text-xs uppercase underline underline-offset-4 hover:text-signal dark:hover:text-volt self-start sm:self-auto"
             >
-              Inspect Scoring Simulator →
+              See How Matching Works →
             </button>
           </div>
 
           <div className="grid md:grid-cols-3 border-[1.5px] border-pitch dark:border-hairline divide-y md:divide-y-0 md:divide-x-[1.5px] divide-pitch dark:divide-hairline bg-newsprint dark:bg-pitch">
             <div className="p-7 space-y-3 min-w-0">
               <Camera className="w-6 h-6 text-signal dark:text-volt" />
-              <p className="font-mono text-xs uppercase text-zinc-500">01 // MULTIMODAL VISION</p>
+              <p className="font-mono text-xs uppercase text-zinc-500">01 // SMART SCREENSHOT READER</p>
               <h3 className="font-display font-bold text-xl uppercase">Reads Wrapped Chaos</h3>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Ignores &quot;Top Artists&quot; columns, listening-minute stats, and weird Wrapped fonts—pulling only
-                clean Song + Artist pairs you can edit before converting.
+                Ignores &quot;Top Artists&quot; columns, listening-minute stats, and cluttered layouts—pulling only clean
+                Song + Artist pairs you can edit before converting.
               </p>
             </div>
 
             <div className="p-7 space-y-3 min-w-0">
               <Disc3 className="w-6 h-6 text-signal dark:text-volt" />
-              <p className="font-mono text-xs uppercase text-zinc-500">02 // DETERMINISTIC SCORING</p>
+              <p className="font-mono text-xs uppercase text-zinc-500">02 // ACCURATE MATCHING</p>
               <h3 className="font-display font-bold text-xl uppercase">Studio Versions First</h3>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Penalizes live concert rips, karaoke tracks, and slowed+reverb edits unless you asked for them.
-                Ambiguous matches pause for a 1-click swap.
+                Skips live concert rips, karaoke tracks, and slowed+reverb edits unless you asked for them. Unsure
+                matches pause so you can swap in 1 click.
               </p>
             </div>
 
             <div className="p-7 space-y-3 min-w-0">
               <Zap className="w-6 h-6 text-signal dark:text-volt" />
-              <p className="font-mono text-xs uppercase text-zinc-500">03 // ZERO QUOTA WALLS</p>
-              <h3 className="font-display font-bold text-xl uppercase">SQLite Cache + Chunking</h3>
+              <p className="font-mono text-xs uppercase text-zinc-500">03 // BUILT FOR BIG PLAYLISTS</p>
+              <h3 className="font-display font-bold text-xl uppercase">Instant Playback + Library Save</h3>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Cached songs resolve instantly on repeat runs. Huge playlists over 50 tracks auto-split into clean Guest
-                links or write straight to your YouTube account.
+                Popular tracks match almost instantly. Big playlists over 50 songs split cleanly for guests—or save as
+                one full playlist to your YouTube Music library.
               </p>
             </div>
           </div>

@@ -3,16 +3,24 @@ import { ChevronDown, ChevronUp, Cpu, Sliders } from 'lucide-react';
 
 const FAQS = [
   {
-    q: 'Why does Crossfade not require a Spotify Developer key or Premium?',
-    a: 'Public Spotify playlists expose structured track metadata on their embed pages. Crossfade parses that directly via httpx, bypassing Spotify’s Premium and 5-user Development Mode restrictions.',
+    q: 'Do I need Spotify Premium or a Spotify login to convert playlists?',
+    a: 'No. Just copy any public Spotify playlist link and paste it in. Even if you do not have a Spotify account—or someone only shared a Wrapped screenshot—you can still convert and listen right away.',
   },
   {
-    q: 'How does the Wrapped / Screenshot extractor stay reliable and quota-safe?',
-    a: 'Screenshots are resized to max 1024px wide, hashed (SHA-256) in SQLite so duplicates cost 0 extra calls, rate-limited at 5/hour per IP, and routed through a free Vision AI chain (Gemini → OpenRouter → Groq / Cloudflare) with automatic browser OCR fallback.',
+    q: 'How do I save the converted playlist permanently to my YouTube Music library?',
+    a: 'As a guest, you get instant YouTube Music links ready to play right away (split every 50 songs). To save the entire playlist directly to your YouTube Music library—even with 100+ songs—click Guest Mode in the top bar and connect your Google account once.',
   },
   {
-    q: 'What happens if a playlist has 150 unique tracks?',
-    a: 'Matches run asynchronously via yt-dlp with gentle pacing and SQLite caching. In Guest Mode, output links automatically slice into 50-track chunks for YouTube and YouTube Music; in Connected Mode, all 150 tracks write into one YouTube playlist.',
+    q: 'Why can I upload up to 4 screenshots at once?',
+    a: 'Recap cards like Spotify Wrapped or Apple Music Replay usually only show around 5 songs per slide. Uploading up to 4 screenshots lets you combine multiple cards into a single playlist instead of creating tiny ones.',
+  },
+  {
+    q: 'What if Crossfade picks a live version, remix, or wrong upload?',
+    a: 'Crossfade prioritizes official studio versions and skips concert rips, karaoke tracks, or sped-up edits. If a match looks unsure, it pauses and lets you swap to another version in one click.',
+  },
+  {
+    q: 'Is there a limit on screenshot scans?',
+    a: 'To keep smart screenshot scanning fast and free for everyone, each person gets 5 smart scans per hour. If you reach that cap, Crossfade switches to built-in text scanning automatically—and you can always edit or add songs manually.',
   },
 ];
 
@@ -51,20 +59,24 @@ export const EnginePage: React.FC = () => {
     <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12">
       <div className="pb-6 border-b-[1.5px] border-pitch dark:border-hairline">
         <span className="font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
-          04 // TECHNICAL SPECS
+          04 // HOW IT WORKS
         </span>
         <h1 className="font-display font-extrabold text-3xl sm:text-5xl uppercase tracking-tight mt-1">
-          Deterministic Matching Engine
+          How Track Matching Works
         </h1>
+        <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 mt-2 max-w-2xl">
+          Crossfade checks song titles, artists, track length, and official uploads so you get the original studio track
+          instead of random covers or live concert clips.
+        </p>
       </div>
 
-      {/* Interactive Scoring Simulator */}
+      {/* Interactive Match Preview */}
       <div className="grid lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-7 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard p-6 sm:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
               <Sliders className="w-4 h-4" />
-              <span>Interactive Score Simulator</span>
+              <span>Try the Match Confidence Check</span>
             </div>
 
             <div className="grid grid-cols-2 border border-pitch/30 dark:border-hairline p-0.5 font-mono text-[11px] uppercase">
@@ -96,7 +108,7 @@ export const EnginePage: React.FC = () => {
           <div className="space-y-5">
             <div>
               <div className="flex justify-between font-mono text-xs mb-1.5">
-                <span>TITLE SIMILARITY (MAX {hasDuration ? '0.40' : '0.50'})</span>
+                <span>SONG TITLE ACCURACY</span>
                 <span>{titleSim}%</span>
               </div>
               <input
@@ -111,7 +123,7 @@ export const EnginePage: React.FC = () => {
 
             <div>
               <div className="flex justify-between font-mono text-xs mb-1.5">
-                <span>ARTIST MATCH (MAX {hasDuration ? '0.30' : '0.40'})</span>
+                <span>ARTIST NAME MATCH</span>
                 <span>{artistMatch}%</span>
               </div>
               <input
@@ -127,7 +139,7 @@ export const EnginePage: React.FC = () => {
             {hasDuration && (
               <div>
                 <div className="flex justify-between font-mono text-xs mb-1.5">
-                  <span>DURATION DELTA (SECONDS OFF · MAX 0.20)</span>
+                  <span>TRACK LENGTH DIFFERENCE</span>
                   <span>±{durationDeltaSec}s</span>
                 </div>
                 <input
@@ -151,7 +163,7 @@ export const EnginePage: React.FC = () => {
                     : 'border-pitch/30 dark:border-hairline bg-newsprint dark:bg-pitch'
                 }`}
               >
-                Official / Topic Channel (+0.10): {isTopicChannel ? 'ON' : 'OFF'}
+                Official Artist Upload: {isTopicChannel ? 'YES' : 'NO'}
               </button>
 
               <button
@@ -163,7 +175,7 @@ export const EnginePage: React.FC = () => {
                     : 'border-pitch/30 dark:border-hairline bg-newsprint dark:bg-pitch'
                 }`}
               >
-                Live / Remix / Cover Penalty (-0.25): {hasNoiseTag ? 'ON' : 'OFF'}
+                Live / Remix / Cover Version: {hasNoiseTag ? 'YES' : 'NO'}
               </button>
             </div>
           </div>
@@ -172,27 +184,27 @@ export const EnginePage: React.FC = () => {
         {/* Live Verdict Box */}
         <div className="lg:col-span-5 border-[1.5px] border-pitch dark:border-hairline bg-pitch text-newsprint dark:bg-slatecard p-6 sm:p-8 flex flex-col justify-between">
           <div className="flex items-center justify-between font-mono text-xs uppercase text-zinc-400">
-            <span>SCORE VERDICT</span>
+            <span>MATCH RESULT</span>
             <Cpu className="w-4 h-4 text-volt" />
           </div>
 
           <div className="my-8 text-center">
             <div className="font-mono text-7xl font-bold tabular-nums text-volt">{pct}%</div>
             <div className="mt-4 inline-block px-3.5 py-1.5 font-mono text-xs uppercase font-bold border border-volt text-volt">
-              {autoApproved ? 'AUTO-APPROVED (≥ 75%)' : 'FLAGGED FOR 1-CLICK REVIEW (< 75%)'}
+              {autoApproved ? 'MATCHES AUTOMATICALLY (≥ 75%)' : 'PAUSES SO YOU CAN DOUBLE-CHECK (< 75%)'}
             </div>
           </div>
 
           <p className="font-mono text-xs text-zinc-400 leading-relaxed">
-            In Screenshot mode, duration metadata isn&apos;t present on Wrapped cards, so those 0.20 points automatically
-            rebalance across Title (+0.50) and Artist (+0.40) to keep studio accuracy high.
+            Screenshots don&apos;t show track length, so Crossfade focuses extra weight on the song title and artist name
+            to still find the studio track accurately.
           </p>
         </div>
       </div>
 
       {/* Accordion FAQ */}
       <div className="space-y-4 max-w-3xl">
-        <h2 className="font-display font-bold text-2xl uppercase">Frequently Asked</h2>
+        <h2 className="font-display font-bold text-2xl uppercase">Common Questions</h2>
         <div className="border-[1.5px] border-pitch dark:border-hairline divide-y-[1.5px] divide-pitch dark:divide-hairline bg-white dark:bg-slatecard">
           {FAQS.map((item, idx) => {
             const isOpen = openFaq === idx;

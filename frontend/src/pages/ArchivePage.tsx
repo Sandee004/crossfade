@@ -56,7 +56,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b-[1.5px] border-pitch dark:border-hairline">
         <div>
           <span className="font-mono text-xs uppercase tracking-widest text-signal dark:text-volt">
-            03 // SQLITE HISTORY
+            03 // RECENT CONVERSIONS
           </span>
           <h1 className="font-display font-extrabold text-3xl sm:text-5xl uppercase tracking-tight mt-1">
             Conversion Archive
@@ -125,10 +125,9 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
             const matchedCount = item.tracks.filter((t) => Boolean(t.matched_id)).length;
             const firstLink = item.result_links[0];
             const isSavedPlaylist = Boolean(firstLink?.url?.includes('/playlist?list='));
-            const primaryUrl = isSavedPlaylist
-              ? firstLink?.yt_music_url || firstLink?.url || ''
-              : firstLink?.youtube_url || firstLink?.url || '';
-            const youtubeUrl = firstLink?.youtube_url || primaryUrl;
+            const ytMusicUrl =
+              firstLink?.yt_music_url || firstLink?.url || firstLink?.youtube_url || '';
+            const youtubeUrl = firstLink?.youtube_url || ytMusicUrl;
 
             return (
               <div
@@ -143,7 +142,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
                       ) : (
                         <Link2 className="w-3 h-3 text-signal dark:text-volt" />
                       )}
-                      {item.source_type === 'screenshot' ? 'WRAPPED / SCREENSHOT' : 'SPOTIFY EMBED'}
+                      {item.source_type === 'screenshot' ? 'SCREENSHOT' : 'SPOTIFY LINK'}
                     </span>
                     <span className="text-zinc-500">{formatCreatedAt(item.created_at)}</span>
                   </div>
@@ -175,10 +174,10 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
 
                 <div className="px-5 py-3.5 border-t border-pitch/20 dark:border-hairline bg-newsprint/60 dark:bg-pitch flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    {primaryUrl && (
+                    {ytMusicUrl && (
                       <button
                         type="button"
-                        onClick={() => handleCopy(item.job_id, primaryUrl)}
+                        onClick={() => handleCopy(item.job_id, ytMusicUrl)}
                         className="font-mono text-xs uppercase inline-flex items-center gap-1.5 hover:text-signal dark:hover:text-volt"
                       >
                         {copiedId === item.job_id ? (
@@ -186,7 +185,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
-                        {copiedId === item.job_id ? 'Copied' : 'Copy'}
+                        {copiedId === item.job_id ? 'Copied' : 'Copy Link'}
                       </button>
                     )}
                     <button
@@ -198,17 +197,17 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
                     </button>
                   </div>
 
-                  {primaryUrl && (
+                  {ytMusicUrl && (
                     <div className="flex items-center gap-2">
                       {isSavedPlaylist ? (
                         <>
                           <a
-                            href={primaryUrl}
+                            href={ytMusicUrl}
                             target="_blank"
                             rel="noreferrer"
                             className="px-3 py-1.5 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-xs uppercase font-bold inline-flex items-center gap-1 hover:opacity-90"
                           >
-                            YT Music <ExternalLink className="w-3 h-3" />
+                            Open in YT Music <ExternalLink className="w-3 h-3" />
                           </a>
                           <a
                             href={youtubeUrl}
@@ -221,12 +220,12 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
                         </>
                       ) : (
                         <a
-                          href={youtubeUrl}
+                          href={ytMusicUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="px-3 py-1.5 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-xs uppercase font-bold inline-flex items-center gap-1 hover:opacity-90"
                         >
-                          Play Playlist <ExternalLink className="w-3 h-3" />
+                          Open in YT Music <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </div>

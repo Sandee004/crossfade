@@ -1,5 +1,6 @@
 import asyncio
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -80,25 +81,87 @@ def build_guest_watch_links(
     chunk_size: int = YT_GUEST_CHUNK_SIZE,
 ) -> list[dict[str, Any]]:
     """
-    Build chunked guest watch_videos links for both YouTube Music and YouTube (max 50 IDs/link).
+    Build chunked guest watch_videos links (max 50 IDs/link).
+    Note: music.youtube.com ignores /watch_videos, so sync fallback defaults yt_music_url
+    to youtube_url until build_guest_watch_links_async resolves the TL playlist ID.
     """
     clean_ids = [vid.strip() for vid in video_ids if vid and vid.strip()]
     links: list[dict[str, Any]] = []
     for part_idx, offset in enumerate(range(0, len(clean_ids), chunk_size), start=1):
         chunk = clean_ids[offset : offset + chunk_size]
         joined = ",".join(chunk)
-        yt_music_url = f"https://music.youtube.com/watch_videos?video_ids={joined}"
         youtube_url = f"https://www.youtube.com/watch_videos?video_ids={joined}"
+        fallback_ytm = (
+            f"https://music.youtube.com/watch?v={chunk[0]}" if len(chunk) == 1 else youtube_url
+        )
         links.append(
             {
                 "part": part_idx,
-                "url": youtube_url,
+                "url": fallback_ytm,
                 "youtube_url": youtube_url,
-                "yt_music_url": yt_music_url,
+                "yt_music_url": fallback_ytm,
                 "track_count": len(chunk),
                 "item_ids": chunk,
             }
         )
+    return links
+
+
+async def resolve_yt_music_watch_url(
+    video_ids: list[str],
+    client: httpx.AsyncClient | None = None,
+) -> str:
+    """
+    Resolve YouTube's /watch_videos?video_ids=... 303 redirect into a real playable
+    YouTube Music queue URL (https://music.youtube.com/watch?v=<first>&list=TLGG...).
+    """
+    clean_ids = [vid.strip() for vid in video_ids if vid and vid.strip()]
+    if not clean_ids:
+        return ""
+
+    joined = ",".join(clean_ids)
+    watch_videos_url = f"https://www.youtube.com/watch_videos?video_ids={joined}"
+    try:
+        if client is None:
+            async with httpx.AsyncClient(timeout=6.0) as local_client:
+                resp = await local_client.get(watch_videos_url, follow_redirects=False)
+        else:
+            resp = await client.get(watch_videos_url, follow_redirects=False)
+
+        if resp.status_code in {301, 302, 303, 307, 308}:
+            location = resp.headers.get("location", "")
+            parsed = urlparse(location)
+            qs = parse_qs(parsed.query)
+            vid = (qs.get("v") or [clean_ids[0]])[0]
+            list_id = (qs.get("list") or [""])[0]
+            if vid and list_id:
+                return f"https://music.youtube.com/watch?v={vid}&list={list_id}"
+            if vid and len(clean_ids) == 1:
+                return f"https://music.youtube.com/watch?v={vid}"
+    except Exception:
+        pass
+
+    return f"https://music.youtube.com/watch?v={clean_ids[0]}" if len(clean_ids) == 1 else watch_videos_url
+
+
+async def build_guest_watch_links_async(
+    video_ids: list[str],
+    chunk_size: int = YT_GUEST_CHUNK_SIZE,
+) -> list[dict[str, Any]]:
+    """Build chunked guest links and resolve each chunk into a playable YT Music watch+list URL."""
+    links = build_guest_watch_links(video_ids, chunk_size=chunk_size)
+    if not links:
+        return links
+
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        resolved_urls = await asyncio.gather(
+            *(resolve_yt_music_watch_url(link["item_ids"], client=client) for link in links)
+        )
+
+    for link, resolved_url in zip(links, resolved_urls):
+        if resolved_url:
+            link["yt_music_url"] = resolved_url
+            link["url"] = resolved_url
     return links
 
 

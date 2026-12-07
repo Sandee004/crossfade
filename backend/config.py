@@ -7,12 +7,9 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BASE_DIR.parent
 
-if (BASE_DIR / ".env").exists():
-    load_dotenv(BASE_DIR / ".env", override=True)
-elif (ROOT_DIR / ".env").exists():
-    load_dotenv(ROOT_DIR / ".env", override=True)
-else:
-    load_dotenv()
+for _env_path in (BASE_DIR / ".env", ROOT_DIR / ".env", ROOT_DIR / ".env.local"):
+    if _env_path.exists():
+        load_dotenv(_env_path, override=False)
 
 # ------------------------------
 # Core Crossfade V2 Settings
@@ -34,8 +31,8 @@ IMAGE_SCAN_RATE_LIMIT = os.getenv("IMAGE_SCAN_RATE_LIMIT", "5/hour")
 # ------------------------------
 # Vision AI Chain (Primary -> Backup 1 -> Backup 2 -> Backup 3)
 # ------------------------------
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")

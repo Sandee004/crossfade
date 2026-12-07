@@ -420,6 +420,9 @@ async def list_conversion_jobs(
     for tr in all_tracks:
         tracks_by_job.setdefault(tr.job_id, []).append(tr)
 
+    for job in jobs:
+        await converter.refresh_stale_guest_links_if_needed(db, job)
+
     return [_job_to_detail(job, tracks_by_job.get(job.job_id, [])) for job in jobs]
 
 
@@ -432,6 +435,7 @@ async def get_conversion_job(
     if job is None:
         raise HTTPException(status_code=404, detail="Conversion job not found.")
 
+    await converter.refresh_stale_guest_links_if_needed(db, job)
     tracks_stmt = select(JobTrack).where(JobTrack.job_id == job_id).order_by(JobTrack.track_index)
     tracks = list((await db.execute(tracks_stmt)).scalars().all())
     return _job_to_detail(job, tracks)
@@ -647,7 +651,7 @@ async def export_conversion_job(
     playlist_title = (payload.playlist_name or job.playlist_name or "Crossfade Playlist").strip()
 
     if payload.mode == "guest":
-        links = youtube_client.build_guest_watch_links(matched_ids)
+        links = await youtube_client.build_guest_watch_links_async(matched_ids)
         job.result_links_json = json.dumps(links)
         await db.commit()
         return ExportResponse(

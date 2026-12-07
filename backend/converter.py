@@ -239,21 +239,38 @@ async def create_conversion_job(
     return job
 
 
-def compute_guest_result_links(tracks: list[JobTrack]) -> list[dict[str, Any]]:
-    """Build chunked Guest output links (both YouTube Music & YouTube) for matched tracks."""
+async def compute_guest_result_links(tracks: list[JobTrack]) -> list[dict[str, Any]]:
+    """Build chunked Guest output links (resolved YT Music queue + YouTube) for matched tracks."""
     video_ids = [t.matched_id for t in sorted(tracks, key=lambda x: x.track_index) if t.matched_id]
-    return youtube_client.build_guest_watch_links(video_ids)
+    return await youtube_client.build_guest_watch_links_async(video_ids)
 
 
 async def recompute_job_result_links(db: AsyncSession, job: ConversionJob) -> list[dict[str, Any]]:
     """Refresh stored result_links_json from current JobTrack matches."""
     stmt = select(JobTrack).where(JobTrack.job_id == job.job_id).order_by(JobTrack.track_index)
     tracks = list((await db.execute(stmt)).scalars().all())
-    links = compute_guest_result_links(tracks)
+    links = await compute_guest_result_links(tracks)
     if links:
         job.result_links_json = json.dumps(links)
         await db.commit()
     return links
+
+
+async def refresh_stale_guest_links_if_needed(db: AsyncSession, job: ConversionJob) -> None:
+    """Upgrade any stored legacy music.youtube.com/watch_videos links into playable watch+list links."""
+    raw_links = _parse_json_list(job.result_links_json)
+    if not raw_links:
+        return
+
+    has_broken_ytm = any(
+        isinstance(item, dict)
+        and "music.youtube.com/watch_videos" in str(item.get("yt_music_url") or "")
+        for item in raw_links
+    )
+    if not has_broken_ytm:
+        return
+
+    await recompute_job_result_links(db, job)
 
 
 async def _upsert_track_cache(
@@ -430,7 +447,7 @@ async def run_conversion_job(job_id: str) -> None:
                 stream_broker.publish(job_id, event_payload)
 
             refreshed_tracks = list((await db.execute(all_tracks_stmt)).scalars().all())
-            links = compute_guest_result_links(refreshed_tracks)
+            links = await compute_guest_result_links(refreshed_tracks)
             if links:
                 job.result_links_json = json.dumps(links)
             job.status = "completed"

@@ -33,10 +33,10 @@ export const ConnectGoogleModal: React.FC<ConnectGoogleModalProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-pitch/20 dark:border-hairline pb-4">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-widest text-signal dark:text-volt">
-              YOUTUBE DATA API V3 // OAUTH 2.0
+              GOOGLE ACCOUNT SYNC
             </span>
             <h2 className="font-display font-bold text-2xl uppercase mt-1">
-              YouTube Library Sync
+              YouTube Music Sync
             </h2>
           </div>
           <button

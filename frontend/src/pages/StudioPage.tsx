@@ -465,8 +465,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
           }
 
           appendUniqueTracks(entry.id, 'ai', extracted.tracks);
-          const providerTag = (extracted.provider || 'ai').toUpperCase();
-          const shotLabel = extracted.cached ? `Cache · ${providerTag}` : providerTag;
+          const shotLabel = extracted.cached ? 'CACHED' : 'SCANNED';
           usedLabels.add(shotLabel);
           updateShot(entry.id, { status: 'done', method: 'ai', label: shotLabel });
         } catch (err) {
@@ -494,7 +493,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
             }
 
             appendUniqueTracks(entry.id, 'ocr', ocrResult.tracks);
-            const ocrTag = err instanceof ApiHttpError && err.status === 429 ? 'OCR (5/hr cap)' : 'OCR';
+            const ocrTag = err instanceof ApiHttpError && err.status === 429 ? 'TEXT (5/HR CAP)' : 'TEXT SCAN';
             usedLabels.add(ocrTag);
             updateShot(entry.id, { status: 'done', method: 'ocr', label: ocrTag });
           } catch (ocrErr) {
@@ -512,11 +511,12 @@ export const StudioPage: React.FC<StudioPageProps> = ({
       }
 
       if (rateLimitedHit) {
-        setScanStatusLabel('Hourly AI limit reached (5/hr) — used browser OCR fallback');
+        setScanStatusLabel('Hourly smart scan limit reached (5/hr) — used quick text scan instead');
       } else if (usedLabels.size > 0) {
-        const providerSummary = Array.from(usedLabels).join(' + ');
         setScanStatusLabel(
-          `Extracted via ${providerSummary} · ${totalCount} ${totalCount === 1 ? 'track' : 'tracks'} total`
+          `Found ${totalCount} ${totalCount === 1 ? 'track' : 'tracks'} across ${uploadedScreenshotsRef.current.length} ${
+            uploadedScreenshotsRef.current.length === 1 ? 'screenshot' : 'screenshots'
+          }`
         );
       } else {
         setScanStatusLabel(null);
@@ -914,8 +914,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         {/* LEFT RAIL: INPUT & EDITABLE MANIFEST */}
         <div className="lg:col-span-5 min-w-0 border-[1.5px] border-pitch dark:border-hairline bg-white dark:bg-slatecard">
           <div className="px-5 py-3.5 border-b-[1.5px] border-pitch dark:border-hairline flex items-center justify-between font-mono text-[11px] uppercase tracking-widest text-zinc-500">
-            <span>{inputMode === 'link' ? 'DECK A // EMBED PARSER' : 'DECK B // VISION AI · MAX 4'}</span>
-            <span className="text-signal dark:text-volt">YOUTUBE OUT</span>
+            <span>{inputMode === 'link' ? 'INPUT // SPOTIFY LINK' : 'INPUT // SCREENSHOTS (MAX 4)'}</span>
+            <span className="text-signal dark:text-volt">YT MUSIC OUT</span>
           </div>
 
           <div className="p-5 sm:p-6 space-y-6">
@@ -955,7 +955,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                   {inputLoading ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Reading Embed Metadata...</span>
+                      <span>Reading Playlist Tracks...</span>
                     </>
                   ) : (
                     <span>Read Playlist Tracks</span>
@@ -1038,8 +1038,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                                 <div className="absolute left-0 right-0 h-1 bg-volt shadow-[0_0_20px_#D4FF00] animate-scanline" />
                                 <span className="font-mono text-[10px] uppercase font-bold text-volt bg-pitch px-2 py-0.5">
                                   {shot.method === 'ocr' || scanMethod === 'ocr'
-                                    ? `OCR${ocrProgress > 0 ? ` ${ocrProgress}%` : '...'}`
-                                    : 'VISION AI...'}
+                                    ? `TEXT SCAN${ocrProgress > 0 ? ` ${ocrProgress}%` : '...'}`
+                                    : 'SCANNING...'}
                                 </span>
                               </div>
                             )}
@@ -1090,7 +1090,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                         Drop up to 4 Screenshots or Press Cmd+V
                       </p>
                       <p className="font-mono text-[11px] text-zinc-500">
-                        PNG, JPG, WEBP (max 5 MB each) · Up to 4 images per playlist · Vision AI (5/hr limit) + OCR fallback
+                        PNG, JPG, WEBP (max 5 MB each) · Up to 4 screenshots per playlist (5 smart scans/hr)
                       </p>
                     </div>
                   )}
@@ -1212,13 +1212,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                       {startingJob ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Starting Engine...</span>
+                          <span>Starting Conversion...</span>
                         </>
                       ) : (
                         <>
                           <span>
                             Convert {editableTracks.length} {editableTracks.length === 1 ? 'Track' : 'Tracks'} to
-                            YouTube
+                            YouTube Music
                           </span>
                           <ArrowRight className="w-4 h-4" />
                         </>
@@ -1277,13 +1277,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({
               />
               <span>
                 {stage === 'idle' && 'MONITOR // STANDBY'}
-                {stage === 'scanning' && 'MONITOR // EXTRACTING IMAGE'}
-                {stage === 'ready_review' && 'MONITOR // READY FOR LAUNCH'}
-                {stage === 'converting' && 'MONITOR // MATCHING VIA YT-DLP'}
+                {stage === 'scanning' && 'MONITOR // READING SCREENSHOT'}
+                {stage === 'ready_review' && 'MONITOR // READY TO CONVERT'}
+                {stage === 'converting' && 'MONITOR // MATCHING TRACKS'}
                 {stage === 'done' && 'MONITOR // PLAYLIST READY'}
               </span>
             </div>
-            <span className="text-zinc-500">{isConnected ? 'YT LIBRARY SYNC' : 'GUEST LINK'}</span>
+            <span className="text-zinc-500">{isConnected ? 'YT MUSIC SYNC' : 'YT MUSIC GUEST'}</span>
           </div>
 
           <div className="flex-1 p-6 sm:p-10 flex flex-col justify-center">
@@ -1309,8 +1309,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                 </div>
                 <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   {stage === 'ready_review'
-                    ? 'Review or edit any extracted track names on the left, then launch the live YouTube match engine.'
-                    : 'Paste a public Spotify playlist link or drop a Wrapped screenshot on the left to watch tracks resolve here in real time.'}
+                    ? 'Review or edit any track names on the left, then start converting to YouTube Music.'
+                    : 'Paste a public Spotify playlist link or drop up to 4 Wrapped screenshots on the left to build your playlist.'}
                 </p>
               </div>
             )}
@@ -1468,33 +1468,37 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                     <div>
                       <span className="font-mono text-[10px] uppercase tracking-widest text-signal dark:text-volt font-bold">
                         {connectedPlaylistUrls
-                          ? 'SAVED TO YOUR YOUTUBE LIBRARY'
-                          : 'CONNECTED TO GOOGLE OAUTH'}
+                          ? 'SAVED TO YOUR YOUTUBE MUSIC LIBRARY'
+                          : 'CONNECTED GOOGLE ACCOUNT'}
                       </span>
                       <p className="text-sm font-medium mt-1">
                         {connectedPlaylistUrls
-                          ? 'Playlist created under your connected YouTube account.'
-                          : 'Review any flagged tracks below, then export to your YouTube library.'}
+                          ? 'Playlist saved to your YouTube Music library.'
+                          : 'Review any flagged tracks below, then save directly to your YouTube Music library.'}
                       </p>
                     </div>
 
                     {connectedPlaylistUrls ? (
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(0, connectedPlaylistUrls.ytMusicUrl)}
+                          className="px-3.5 py-2.5 border-[1.5px] border-pitch/40 dark:border-hairline font-mono text-xs uppercase inline-flex items-center gap-1.5 hover:border-pitch dark:hover:border-volt"
+                        >
+                          {copiedPart === 0 ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-volt" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          {copiedPart === 0 ? 'Copied' : 'Copy Link'}
+                        </button>
                         <a
                           href={connectedPlaylistUrls.ytMusicUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="px-4 py-2.5 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-xs uppercase font-bold inline-flex items-center gap-1.5 hover:opacity-90"
                         >
-                          YT Music <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                        <a
-                          href={connectedPlaylistUrls.youtubeUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3.5 py-2.5 border-[1.5px] border-pitch dark:border-hairline font-mono text-xs uppercase inline-flex items-center gap-1.5 hover:bg-pitch/5 dark:hover:bg-white/5"
-                        >
-                          YouTube <ExternalLink className="w-3.5 h-3.5" />
+                          Open in YT Music <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
                     ) : (
@@ -1511,7 +1515,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                           </>
                         ) : (
                           <>
-                            Save to YouTube <ArrowRight className="w-3.5 h-3.5" />
+                            Save to YT Music <ArrowRight className="w-3.5 h-3.5" />
                           </>
                         )}
                       </button>
@@ -1519,58 +1523,61 @@ export const StudioPage: React.FC<StudioPageProps> = ({
                   </div>
                 )}
 
-                {/* Guest Instant-Play Links (Both YouTube Music & YouTube, chunked at 50) */}
+                {/* Guest Instant-Play Links (YouTube Music, chunked at 50) */}
                 {exportLinks.length > 0 && (
                   <div className="space-y-3">
                     <div className="p-5 border-[1.5px] border-pitch dark:border-hairline bg-newsprint dark:bg-pitch space-y-3">
                       <div>
                         <span className="font-mono text-[10px] uppercase tracking-widest px-2 py-0.5 bg-signal text-white dark:bg-volt dark:text-pitch font-bold">
-                          GUEST INSTANT-PLAY {exportLinks.length > 1 ? `(${exportLinks.length} PARTS)` : 'LINKS'}
+                          YOUTUBE MUSIC {exportLinks.length > 1 ? `(${exportLinks.length} PARTS)` : 'PLAYLIST'}
                         </span>
                         <p className="font-display font-bold text-base mt-2">{playlistName}</p>
                       </div>
 
                       <div className="space-y-2">
-                        {exportLinks.map((link) => (
-                          <div
-                            key={link.part}
-                            className="p-3 border border-pitch/20 dark:border-hairline bg-white dark:bg-slatecard flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                          >
-                            <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300">
-                              {exportLinks.length > 1 ? `PART ${link.part} · ` : ''}
-                              {link.track_count} {link.track_count === 1 ? 'TRACK' : 'TRACKS'}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(link.part, link.youtube_url)}
-                                className="px-3 py-2 border-[1.5px] border-pitch/40 dark:border-hairline font-mono text-[11px] uppercase inline-flex items-center gap-1.5 hover:border-pitch dark:hover:border-volt"
-                              >
-                                {copiedPart === link.part ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-volt" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                {copiedPart === link.part ? 'Copied' : 'Copy'}
-                              </button>
-                              <a
-                                href={link.youtube_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="px-4 py-2 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-[11px] uppercase font-bold inline-flex items-center gap-1.5 hover:opacity-90"
-                              >
-                                Play Playlist <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
+                        {exportLinks.map((link) => {
+                          const ytMusicUrl = link.yt_music_url || link.url;
+                          return (
+                            <div
+                              key={link.part}
+                              className="p-3 border border-pitch/20 dark:border-hairline bg-white dark:bg-slatecard flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                                {exportLinks.length > 1 ? `PART ${link.part} · ` : ''}
+                                {link.track_count} {link.track_count === 1 ? 'TRACK' : 'TRACKS'}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(link.part, ytMusicUrl)}
+                                  className="px-3 py-2 border-[1.5px] border-pitch/40 dark:border-hairline font-mono text-[11px] uppercase inline-flex items-center gap-1.5 hover:border-pitch dark:hover:border-volt"
+                                >
+                                  {copiedPart === link.part ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-volt" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  {copiedPart === link.part ? 'Copied' : 'Copy Link'}
+                                </button>
+                                <a
+                                  href={ytMusicUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-4 py-2 bg-pitch dark:bg-volt text-newsprint dark:text-pitch font-mono text-[11px] uppercase font-bold inline-flex items-center gap-1.5 hover:opacity-90"
+                                >
+                                  Open in YT Music <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
                     {!isConnected && (
                       <div className="px-4 py-3 border border-dashed border-pitch/40 dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono text-xs">
                         <span className="text-zinc-600 dark:text-zinc-400">
-                          Want this saved permanently to your YouTube channel? Matches are already cached.
+                          Want this saved permanently in your YouTube Music library instead of a guest queue?
                         </span>
                         <button
                           type="button"

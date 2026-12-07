@@ -16,7 +16,7 @@ const NAV_ITEMS: { id: PageRoute; num: string; label: string }[] = [
   { id: 'home', num: '01', label: 'Overview' },
   { id: 'studio', num: '02', label: 'Studio' },
   { id: 'archive', num: '03', label: 'Archive' },
-  { id: 'engine', num: '04', label: 'Engine' },
+  { id: 'engine', num: '04', label: 'How It Works' },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
